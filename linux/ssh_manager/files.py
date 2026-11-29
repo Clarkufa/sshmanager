@@ -6,14 +6,16 @@ from pathlib import Path
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
-from .transfer import Cancelled, Copies, Remote, local_items, remote_items
+from . import open_files
+from .transfer import Cancelled, Copies, Remote, absent, local_items, remote_items
 from .theme import mark
 from .widgets import action_button, chooser, confirm, menu_at, message, prompt, themed  # noqa: F401
 
 
 class Pane(Gtk.Box):
-    def __init__(self, title, browse, extra):
+    def __init__(self, title, browse, extra, open_file=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.open_file = open_file
         name = Gtk.Label(label=title, xalign=0, ellipsize=3)
         mark(name, "sshm-emphasis")
         self.path = ""
@@ -51,6 +53,8 @@ class Pane(Gtk.Box):
         item = self.model[index][4]
         if item.directory or item.kind == "link":
             browse(item.name)
+        elif item.kind == "file" and self.open_file:
+            self.open_file(item)
 
     def display(self, path, items):
         self.path = str(path)
@@ -99,7 +103,9 @@ class FilesPanel(Gtk.Box):
         self.new_folder = action_button("Новая папка", self.mkdir, "quiet", icon="plus", width=122)
         self.left = Pane("Компьютер", self.browse_local,
                          action_button("Выбрать папку…", self.choose_local, "quiet", icon="browse", width=142))
-        self.right = Pane(profile.address, self.browse_remote, self.new_folder)
+        self.right = Pane(profile.address, self.browse_remote, self.new_folder, lambda item: self.open_remote(item, False))
+        self.edits = open_files.Edits(self.start_save)
+        GLib.timeout_add_seconds(1, self.watch_edits)
         panels = Gtk.Paned.new(Gtk.Orientation.HORIZONTAL)
         panels.pack1(self.left, True, False)
         panels.pack2(self.right, True, False)
@@ -128,6 +134,9 @@ class FilesPanel(Gtk.Box):
 
     def request_close(self):
         if self.operation is not None and not confirm(self.owner, "Прервать операцию и закрыть файлы?"):
+            return
+        pending = ", ".join(f"«{edit.name}»" for edit in self.edits.pending)
+        if pending and not confirm(self.owner, f"Изменения в {pending} ещё не сохранены на сервере. Закрыть окно?"):
             return
         self.on_close(self)
 
@@ -278,7 +287,11 @@ class FilesPanel(Gtk.Box):
         if not selection.path_is_selected(position[0]):
             selection.unselect_all()
             selection.select_path(position[0])
-        return menu_at(view, event, [
+        selected = self.right.selected()
+        opening = [("Открыть", lambda: self.open_remote(selected[0], False)),
+                   ("Открыть с помощью…", lambda: self.open_remote(selected[0], True)), None] \
+            if len(selected) == 1 and selected[0].kind == "file" else []
+        return menu_at(view, event, opening + [
             ("Скачать", self.download_selected), ("Переименовать", self.rename if len(self.right.selected()) == 1 else None),
             ("Удалить", self.remove),
         ])
@@ -384,6 +397,135 @@ class FilesPanel(Gtk.Box):
                 self.progress.pulse()
             self.progress.set_text(f"{name} · {GLib.format_size(done)}")
         return False
+
+    def watch_edits(self):
+        if self.destroyed:
+            return False
+        self.edits.check()
+        return True
+
+    def ready(self):
+        return self.operation is None and self.remote is not None and bool(self.right.path) and not self.destroyed
+
+    def open_remote(self, item, choose):
+        """Downloads a server file to a temporary copy and opens it in a local program; saved changes go back to the
+        server (`start_save`). A file that is open already is shown again from its copy."""
+        if not self.ready() or item.kind != "file":
+            return
+        path = posixpath.join(self.right.path, item.name)
+        known = self.edits.find(path)
+        if known:
+            self.launch(known, choose)
+            return
+        if item.size > open_files.LARGE_FILE and not confirm(
+                self.owner, f"Файл «{item.name}» занимает {GLib.format_size(item.size)}. Скачать и открыть?"):
+            return
+        try:
+            edit = self.edits.prepare(path, item.name)
+        except OSError as error:
+            message(self.owner, error, Gtk.MessageType.ERROR)
+            return
+        client = self.remote.client
+        last = 0.0
+
+        def work(cancelled):
+            def progress(name, done, size):
+                nonlocal last
+                now = time.monotonic()
+                if now - last > .09 or done == size:
+                    last = now
+                    GLib.idle_add(self.progress_at, cancelled, name, done, size)
+
+            attrs = client.stat(path)
+            with open(edit.local_path, "wb") as output, client.open(path, "rb") as source:
+                Copies(client, cancelled, None, progress).copy_remote(source, output, item.name, attrs.st_size or 0)
+            return attrs
+
+        def complete(attrs):
+            self.edits.start(edit, attrs)
+            self.launch(edit, choose)
+
+        self.run(f"Открытие «{item.name}»…", work, complete, True)
+
+    def launch(self, edit, choose):
+        target = Gio.File.new_for_path(str(edit.local_path))
+        content_type = Gio.content_type_guess(edit.name, None)[0]
+        app = None if choose else Gio.AppInfo.get_default_for_type(content_type, False)
+        if app is None:
+            dialog = themed(Gtk.AppChooserDialog.new(self.owner, Gtk.DialogFlags.MODAL, target))
+            always = Gtk.CheckButton(label="Всегда открывать файлы этого типа этой программой", margin=8)
+            dialog.get_content_area().pack_end(always, False, False, 0)
+            always.show()
+            if dialog.run() == Gtk.ResponseType.OK:
+                app = dialog.get_app_info()
+                if app and always.get_active():
+                    try:
+                        app.set_as_default_for_type(content_type)
+                    except GLib.Error as error:
+                        message(self.owner, error.message, Gtk.MessageType.ERROR)
+            dialog.destroy()
+            if app is None:
+                return
+        try:
+            app.launch([target], None)
+        except GLib.Error as error:
+            self.status.set_text(error.message)
+            message(self.owner, error.message, Gtk.MessageType.ERROR)
+            return
+        self.status.set_text(f"«{edit.name}» открыт. Сохранённые изменения загружаются на сервер.")
+
+    def start_save(self, edit):
+        """Called by `open_files.Edits` for a copy saved in its program; False while the window is busy."""
+        if not self.ready():
+            return False
+        client, directory = self.remote.client, self.right.path
+        state = {"saved": False, "skipped": False, "failure": None, "attrs": None}
+
+        def work(cancelled):
+            try:
+                current = absent(client.stat, edit.remote_path)
+                state["attrs"] = current
+                if current is not None and edit.changed_on_server(current) and \
+                        not self.ask_server_changed(cancelled, edit.name):
+                    state["skipped"] = True
+                else:
+                    Copies(client, cancelled, None, lambda *_: None).put(edit.local_path, edit.remote_path)
+                    state["attrs"] = client.stat(edit.remote_path)
+                    state["saved"] = True
+            except Exception as error:  # noqa: BLE001 - shown in the status line, tried again on the next change
+                state["failure"] = str(error) or type(error).__name__
+            finally:
+                # Also after a cancel, when run() does not call finish().
+                GLib.idle_add(lambda: self.edits.complete(edit, state["saved"], state["skipped"], state["attrs"]) and False)
+            return directory, remote_items(client, directory)
+
+        def finish(result):
+            if result[0] == self.right.path:
+                self.show_remote(result)
+            name = edit.name
+            self.status.set_text(f"Не удалось сохранить «{name}» на сервере: {state['failure']}" if state["failure"]
+                                 else f"Сохранено на сервере: {name} · {time.strftime('%H:%M')}" if state["saved"]
+                                 else f"«{name}» на сервере не изменён.")
+
+        self.run(f"Сохранение «{edit.name}» на сервере…", work, finish)
+        return True
+
+    def ask_server_changed(self, cancelled, name):
+        ready = threading.Event()
+        decision = [False]
+
+        def show():
+            if not cancelled.is_set() and not self.destroyed:
+                decision[0] = confirm(self.owner, f"Файл «{name}» на сервере изменился после открытия.",
+                                      "Заменить его на сервере вашей версией?")
+            ready.set()
+            return False
+
+        GLib.idle_add(show)
+        while not ready.wait(.2):
+            if cancelled.is_set():
+                break
+        return decision[0]
 
     def choose_conflict(self, cancelled, path, replace):
         ready = threading.Event()

@@ -25,6 +25,7 @@ from .config import Config, Profile, parse_settings
 from .dialogs import IMPORT_RESPONSE, DesktopDialog, ImportDialog, ProfileDialog, ServerPicker, SettingsDialog, VncDialog
 from .extras import copy_key_command, parse_quick, putty_sessions, quick_alias
 from .files import FilesPanel
+from .open_files import cleanup_old
 from .launch import ssh_command_text, terminal_command
 from .rdp import DesktopProfile, ordered
 from .sessions import (ALL_NAME, UNGROUPED_NAME, RdpSession, SessionsPage, SshSession, VncSession, VncWindow,
@@ -1191,4 +1192,5 @@ def main():
     options = parser.parse_args()
     state = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ssh-manager"
     config = Config(options.config or Path.home() / ".ssh" / "config", options.settings_dir or state)
+    cleanup_old()
     return Application(config, bool(options.config or options.settings_dir)).run([sys.argv[0]])

@@ -211,13 +211,28 @@ class Copies:
             for child in path.iterdir():
                 self.upload(child, destination, depth + 1)
             return
+        self.send_file(path, destination, replace, join, source.st_size)
+        self.completed += 1
+
+    def put(self, path, destination):
+        """Uploads a local file to an exact server path, replacing the regular file there with its permissions."""
+        path = Path(path)
+        directory = posixpath.dirname(destination)
+        existing = absent(self.client.lstat, destination)
+        if existing is not None and not stat.S_ISREG(existing.st_mode or 0):
+            raise OSError("Тип файла на сервере изменился.")
+        self.send_file(path, destination, existing is not None, lambda name: posixpath.join(directory, name),
+                       path.stat().st_size)
+
+    def send_file(self, path, destination, replace, join, size):
+        remote = self.client
         temporary = join(f".ssh-manager-{uuid.uuid4().hex}.part")
         owned = False
         try:
             with path.open("rb") as input_file, remote.open(temporary, "wx") as output:
                 owned = True
                 output.set_pipelined(True)
-                self.copy_file(input_file, output, path.name, source.st_size)
+                self.copy_file(input_file, output, path.name, size)
             self.check()
             if replace:
                 previous = remote.lstat(destination)
@@ -228,7 +243,6 @@ class Copies:
             else:
                 remote.rename(temporary, destination)
             owned = False
-            self.completed += 1
         finally:
             if owned:
                 try:
