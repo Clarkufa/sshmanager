@@ -6,6 +6,8 @@ struct FileRow: Identifiable {
     let kind: Kind
     let size: UInt64?
     let date: Date?
+    /// Permission bits from the server (with the file type bits), when it sent them.
+    var mode: UInt32? = nil
     var id: String { name }
 }
 
@@ -184,6 +186,15 @@ final class SFTPConnection {
         _ = try request(directory ? 15 : 13, body, expecting: 101)
     }
 
+    /// SSH_FXP_SETSTAT with permissions only.
+    func setPermissions(_ path: String, _ mode: UInt32) throws {
+        var body = Packet()
+        body.string(path)
+        body.number(4)
+        body.number(mode & 0o7777)
+        _ = try request(9, body, expecting: 101)
+    }
+
     func rename(_ from: String, to: String, replacing: Bool = false) throws {
         var body = Packet()
         if replacing {
@@ -331,10 +342,13 @@ final class SFTPConnection {
         var size: UInt64?
         var kind: FileRow.Kind = .other
         var date: Date?
+        var mode: UInt32?
         if flags & 1 != 0 { size = try packet.readPosition() }
         if flags & 2 != 0 { _ = try packet.readNumber(); _ = try packet.readNumber() }
         if flags & 4 != 0 {
-            switch try packet.readNumber() & 0o170000 {
+            let bits = try packet.readNumber()
+            mode = bits
+            switch bits & 0o170000 {
             case 0o100000: kind = .file
             case 0o040000: kind = .directory
             case 0o120000: kind = .link
@@ -350,7 +364,7 @@ final class SFTPConnection {
             guard count <= 256 else { throw ManagerError("Некорректные атрибуты SFTP.") }
             for _ in 0..<count { _ = try packet.readBytes(); _ = try packet.readBytes() }
         }
-        return FileRow(name: name, kind: kind, size: size, date: date)
+        return FileRow(name: name, kind: kind, size: size, date: date, mode: mode)
     }
 
     private func openFile(_ path: String, flags: UInt32) throws -> Data {
@@ -507,6 +521,22 @@ final class FileTransfer {
             try connection.rename(stage, to: target, replacing: existing != nil)
             created = false
         }
+    }
+
+    /// Uploads a local file to an exact server path, replacing the regular file there with its permissions
+    /// (a server file opened for editing, docs/ui-spec.md §10).
+    func put(_ source: URL, to target: String) throws {
+        let existing = try connection.stat(target)
+        if let existing, existing.kind != .file { throw ManagerError("Тип файла на сервере изменился.") }
+        let folder = (target as NSString).deletingLastPathComponent
+        let stage = remotePath(folder.isEmpty ? "." : folder, ".ssh-manager-" + UUID().uuidString)
+        var created = false
+        defer { if created { try? connection.remove(stage, directory: false) } }
+        try connection.upload(source, to: stage, created: { created = true }) { try check(); progress(source.lastPathComponent, $0) }
+        if let mode = existing?.mode { try connection.setPermissions(stage, mode) }
+        try check()
+        try connection.rename(stage, to: target, replacing: existing != nil)
+        created = false
     }
 
     func download(_ entry: FileRow, from folder: String, to localFolder: URL, depth: Int = 0) throws {

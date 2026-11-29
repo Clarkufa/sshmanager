@@ -25,6 +25,9 @@ final class FilesController: ObservableObject {
     @Published var online = false
     @Published var transfer: String?
     @Published var error: String?
+    /// The last result of opening or saving a server file (docs/ui-spec.md §10.2).
+    @Published var notice: String?
+    let edits = RemoteEdits()
 
     private var connection: SFTPConnection?
     private var cancellation: Cancellation?
@@ -34,6 +37,7 @@ final class FilesController: ObservableObject {
     init(profile: Profile) {
         self.profile = profile
         loadLocal(local)
+        edits.upload = { [weak self] edit in self?.startSave(edit) ?? false }
     }
 
     func connect() {
@@ -91,6 +95,7 @@ final class FilesController: ObservableObject {
     }
 
     func open(_ row: FileRow, remote side: Bool) {
+        if side && row.kind == .file { openRemote(row, choose: false); return }
         guard row.kind == .directory else { return }
         if side { loadRemote(remotePath(remote, row.name)) }
         else { loadLocal(localURL(local).appendingPathComponent(row.name).path) }
@@ -148,6 +153,88 @@ final class FilesController: ObservableObject {
     }
 
     enum RemoteAction { case create, rename(String), delete(Bool) }
+
+    /// Downloads a server file to a temporary copy and opens it in a local program; saved changes go back to the
+    /// server (`startSave`). A file that is open already is shown again from its copy.
+    func openRemote(_ row: FileRow, choose: Bool) {
+        guard let client = connection, online, !busy, row.kind == .file else { return }
+        let path = remotePath(remote, row.name)
+        if let known = edits.find(path) { launch(known, choose: choose); return }
+        if let size = row.size, size > RemoteEdits.largeFile {
+            let alert = NSAlert()
+            alert.messageText = "Файл «\(row.name)» занимает \(ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file)). Скачать и открыть?"
+            alert.addButton(withTitle: "Открыть")
+            alert.addButton(withTitle: "Отмена")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        let edit: RemoteEdit
+        do { edit = try RemoteEdits.prepare(path, name: row.name) } catch { self.error = error.localizedDescription; return }
+        transfer = "Открытие «\(row.name)»…"
+        run { [weak self] token in
+            guard let info = try client.stat(path) else { throw ManagerError("Файл на сервере исчез: \(path)") }
+            FileManager.default.createFile(atPath: edit.localURL.path, contents: nil)
+            var last = Date.distantPast
+            try client.download(path, to: edit.localURL) { bytes in
+                try token.check()
+                guard Date().timeIntervalSince(last) >= 0.12 else { return }
+                last = Date()
+                let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+                DispatchQueue.main.async { [weak self] in self?.transfer = "\(row.name) · \(size)" }
+            }
+            return { model in
+                model.edits.start(edit, remote: info)
+                model.launch(edit, choose: choose)
+            }
+        }
+    }
+
+    private func launch(_ edit: RemoteEdit, choose: Bool) {
+        RemoteEdits.open(edit.localURL, choose: choose) { [weak self] error in
+            if let error { self?.error = error.localizedDescription }
+            else { self?.notice = "«\(edit.name)» открыт. Сохранённые изменения загружаются на сервер." }
+        }
+    }
+
+    /// Called by `RemoteEdits` for a copy saved in its program; false while the panel is busy.
+    private func startSave(_ edit: RemoteEdit) -> Bool {
+        guard let client = connection, online, !busy else { return false }
+        let folder = remote
+        notice = "Сохранение «\(edit.name)» на сервере…"
+        run { [weak self] token in
+            var saved = false, skipped = false, failure: String?
+            var current: FileRow?
+            do {
+                current = try client.stat(edit.remotePath)
+                if current != nil, edit.changedOnServer(current), !Self.askServerChanged(edit.name) { skipped = true }
+                else {
+                    try FileTransfer(client, decide: { _ in .skip }, check: token.check) { _, _ in }.put(edit.localURL, to: edit.remotePath)
+                    current = try client.stat(edit.remotePath)
+                    saved = true
+                }
+            } catch { failure = error.localizedDescription }
+            // Also after a cancel, when run() drops the result.
+            DispatchQueue.main.async { [weak self] in self?.edits.complete(edit, saved: saved, skipped: skipped, remote: current) }
+            let items = try? client.list(folder)
+            return { model in
+                if let items, model.remote == folder { model.showRemote(folder, items: items) }
+                let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
+                model.notice = failure.map { "Не удалось сохранить «\(edit.name)» на сервере: \($0)" }
+                    ?? (saved ? "Сохранено на сервере: \(edit.name) · \(time)" : "«\(edit.name)» на сервере не изменён.")
+            }
+        }
+        return true
+    }
+
+    private static func askServerChanged(_ name: String) -> Bool {
+        DispatchQueue.main.sync {
+            let alert = NSAlert()
+            alert.messageText = "Файл «\(name)» на сервере изменился после открытия."
+            alert.informativeText = "Заменить его на сервере вашей версией?"
+            alert.addButton(withTitle: "Нет")
+            alert.addButton(withTitle: "Да")
+            return alert.runModal() == .alertSecondButtonReturn
+        }
+    }
 
     /// «Файл уже существует»: «Сохранить оба» (default), «Заменить», «Пропустить» or «Отмена», asked on the main thread.
     private static func askCollision(_ path: String) throws -> Collision {
@@ -298,7 +385,7 @@ struct FilesView: View {
 
     private var status: String {
         if let transfer = files.transfer { return transfer }
-        if files.online { return files.busy ? "Загрузка…" : "" }
+        if files.online { return files.busy ? files.notice ?? "Загрузка…" : files.notice ?? "" }
         return files.busy ? "Подключение…" : "SFTP отключён. Нажмите «Переподключить»."
     }
 
@@ -339,6 +426,11 @@ struct FilesView: View {
             }
             .contextMenu(forSelectionType: String.self) { ids in
                 if remote, let row = rows.first(where: { ids.count == 1 && ids.contains($0.id) }) {
+                    if row.kind == .file {
+                        Button("Открыть") { files.openRemote(row, choose: false) }
+                        Button("Открыть с помощью…") { files.openRemote(row, choose: true) }
+                        Divider()
+                    }
                     Button("Скачать") { files.remoteSelection = [row.id]; files.transferFiles(upload: false) }
                     Button("Переименовать") { prompt = row; name = row.name; promptOpen = true }
                     Button("Удалить", role: .destructive) { removing = row }

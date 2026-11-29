@@ -985,11 +985,15 @@ final class Manager: ObservableObject {
         let finish = { [weak self] in
             guard let self else { return }
             files.close()
+            files.edits.stop()
             self.openedFiles.removeAll { $0 === files }
             if self.workspace == .files(files.profile.id) { self.workspace = self.activeSession == nil ? .catalog : .session }
         }
+        let pending = files.edits.pending.map { "«\($0.name)»" }.joined(separator: ", ")
         if files.transferring {
             notice = Notice(title: "Вы уверены?", text: "Прервать передачу и закрыть файлы «\(files.profile.alias)»?", confirm: finish)
+        } else if !pending.isEmpty {
+            notice = Notice(title: "Вы уверены?", text: "Изменения в \(pending) ещё не сохранены на сервере. Закрыть окно?", confirm: finish)
         } else {
             finish()
         }
