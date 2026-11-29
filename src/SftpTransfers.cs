@@ -66,17 +66,31 @@ namespace SshManager
                 foreach (var child in Directory.EnumerateFileSystemEntries(path)) UploadItem(child, destination, depth + 1);
                 return;
             }
+            Put(path, destination, replace, replace ? existing.Permissions : null);
+            Completed++;
+        }
+
+        /// <summary>Uploads a local file under a temporary name and then puts it at the destination. With
+        /// <paramref name="replace"/> an existing file is replaced; servers that cannot replace (TightVNC) delete it first.
+        /// The local file may stay open in an editor.</summary>
+        public void Put(string path, string destination, bool replace, uint? permissions)
+        {
+            string name = Path.GetFileName(path);
             string temporary = SftpClient.TemporaryName(destination);
             bool owned = false;
             try
             {
                 progress(name, 0, -1);
-                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    client.Upload(temporary, stream, ProgressFor(name), token, () => owned = true, replace ? existing.Permissions : null);
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    client.Upload(temporary, stream, ProgressFor(name), token, () => owned = true, permissions);
                 token.ThrowIfCancellationRequested();
-                client.Move(temporary, destination, replace);
+                if (replace && !client.CanReplace)
+                {
+                    if (client.Info(destination) != null) client.Delete(destination, false);
+                    client.Move(temporary, destination);
+                }
+                else client.Move(temporary, destination, replace);
                 owned = false;
-                Completed++;
             }
             finally
             {

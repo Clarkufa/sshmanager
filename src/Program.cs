@@ -26,6 +26,7 @@ namespace SshManager
                 return CheckApplicationClosed(args[1]);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            RemoteEdits.CleanupOld();
             var groups = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SSH Manager", "tabs.xml");
             using (var identity = WindowsIdentity.GetCurrent())
                 TrayApplication.Run("SshManager." + identity.User.Value, () => new ConnectionsWindow(Terminal.SshDirectory, groups));

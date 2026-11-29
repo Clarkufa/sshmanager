@@ -19,6 +19,8 @@ namespace SshManager
         private readonly Label status, progressText;
         private readonly ProgressBar progressBar;
         private readonly ContextMenuStrip remoteMenu;
+        private readonly RemoteEdits edits = new RemoteEdits();
+        private const long LargeFile = 50L * 1024 * 1024;
         private readonly System.Windows.Forms.Timer connectionWatch;
         private readonly TableLayoutPanel layout, header;
         private readonly Label title;
@@ -84,7 +86,9 @@ namespace SshManager
             remote.Open += async file =>
             {
                 if (file.Metadata.Directory || file.Metadata.Link) await NavigateRemote(SftpClient.Join(remote.DirectoryPath, file.Name));
+                else await OpenRemote(file, choose: false);
             };
+            edits.Upload = StartSave;
             remote.Files.AllowDrop = true;
             remote.Files.DragEnter += (sender, args) => args.Effect = Ready && args.Data.GetDataPresent(DataFormats.FileDrop)
                 ? DragDropEffects.Copy : DragDropEffects.None;
@@ -99,14 +103,20 @@ namespace SshManager
             local.Files.MouseMove += (sender, args) => DragLocal(args);
 
             remoteMenu = Theme.Menu();
-            remoteMenu.Items.Add(Theme.MenuItem("Скачать", Glyph.MoveLeft, async (sender, args) => await Download()));
-            remoteMenu.Items.Add(Theme.MenuItem("Переименовать", Glyph.Edit, async (sender, args) => await Rename()));
-            remoteMenu.Items.Add(Theme.MenuItem("Удалить", Glyph.Delete, async (sender, args) => await Delete()));
+            var open = Theme.MenuItem("Открыть", Glyph.Browse, async (sender, args) => await OpenSelected(choose: false));
+            var openWith = Theme.MenuItem("Открыть с помощью…", Glyph.None, async (sender, args) => await OpenSelected(choose: true));
+            var openSeparator = new ToolStripSeparator();
+            var rename = Theme.MenuItem("Переименовать", Glyph.Edit, async (sender, args) => await Rename());
+            remoteMenu.Items.AddRange(new ToolStripItem[] { open, openWith, openSeparator,
+                Theme.MenuItem("Скачать", Glyph.MoveLeft, async (sender, args) => await Download()), rename,
+                Theme.MenuItem("Удалить", Glyph.Delete, async (sender, args) => await Delete()) });
             remoteMenu.Opening += (sender, args) =>
             {
-                int selected = remote.Files.SelectedRows.Count;
-                args.Cancel = !Ready || selected == 0;
-                remoteMenu.Items[1].Enabled = selected == 1;
+                var selection = remote.Selection();
+                args.Cancel = !Ready || selection.Length == 0;
+                bool file = selection.Length == 1 && IsPlainFile(selection[0]);
+                open.Visible = openWith.Visible = openSeparator.Visible = file;
+                rename.Enabled = selection.Length == 1;
             };
             remote.Files.ContextMenuStrip = remoteMenu;
             remote.Files.CellMouseDown += (sender, args) =>
@@ -338,6 +348,119 @@ namespace SshManager
             await Transfer("Скачивание на компьютер", engine => engine.Download(source, selection, destination), refreshRemote: false);
         }
 
+        private static bool IsPlainFile(RemoteFile file) => !file.Metadata.Directory && !file.Metadata.Link && !file.Metadata.Special;
+
+        private async Task OpenSelected(bool choose)
+        {
+            var selection = remote.Selection();
+            if (selection.Length == 1) await OpenRemote(selection[0], choose);
+        }
+
+        /// <summary>Downloads a server file to a temporary copy and opens it in a local program; saved changes go back
+        /// to the server (<see cref="StartSave"/>). A file that is open already is shown again from its copy.</summary>
+        private async Task OpenRemote(RemoteFile file, bool choose)
+        {
+            if (!Ready || !IsPlainFile(file)) return;
+            string path = SftpClient.Join(remote.DirectoryPath, file.Name);
+            var known = edits.Find(path);
+            if (known != null) { Launch(known, choose); return; }
+            if (file.Metadata.Size > LargeFile && MessageBox.Show(this, "Файл «" + file.Name + "» занимает " + SizeText(file.Metadata.Size) +
+                    ". Скачать и открыть?", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+                return;
+            RemoteEdit edit;
+            try { edit = RemoteEdits.Prepare(path, file.Name); }
+            catch (Exception ex) when (IsFileError(ex)) { Theme.ShowError(this, ex); return; }
+            var connection = client;
+            var reports = new Progress<long>(done =>
+            {
+                if (operation == null || IsDisposed) return;
+                progressText.Text = file.Name + " · " + SizeText(done) + " / " + SizeText(file.Metadata.Size);
+                progressBar.Style = file.Metadata.Size > 0 ? ProgressBarStyle.Continuous : ProgressBarStyle.Marquee;
+                progressBar.Value = file.Metadata.Size > 0 ? (int)Math.Min(100, done * 100.0 / file.Metadata.Size) : 0;
+            });
+            bool opened = false;
+            await Run("Открытие «" + file.Name + "»…", token =>
+            {
+                var info = connection.Info(path);
+                if (info == null) throw new IOException("Файл на сервере исчез: " + path);
+                using (var stream = new FileStream(edit.LocalPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                    connection.Download(path, stream, (done, total) => ((IProgress<long>)reports).Report(done), token);
+                return info;
+            }, info =>
+            {
+                edits.Start(edit, info);
+                opened = true;
+            }, transfer: true);
+            if (opened) Launch(edit, choose);
+        }
+
+        private void Launch(RemoteEdit edit, bool choose)
+        {
+            try
+            {
+                if (choose) SystemOpen.OpenWith(edit.LocalPath, this);
+                else SystemOpen.Open(edit.LocalPath, this);
+                status.Text = "«" + edit.Name + "» открыт. Сохранённые изменения загружаются на сервер.";
+            }
+            catch (Exception ex) when (ex is Win32Exception || IsFileError(ex))
+            {
+                status.Text = ex.Message;
+                Theme.ShowError(this, ex);
+            }
+        }
+
+        /// <summary>Called by <see cref="RemoteEdits"/> for a copy saved in its program; false while the window is busy.</summary>
+        private bool StartSave(RemoteEdit edit)
+        {
+            if (!Ready || IsDisposed) return false;
+            var unused = Save(edit);
+            return true;
+        }
+
+        private async Task Save(RemoteEdit edit)
+        {
+            var connection = client;
+            string directory = remote.DirectoryPath;
+            bool saved = false, skipped = false;
+            string failure = null;
+            FileMetadata current = null;
+            await Run("Сохранение «" + edit.Name + "» на сервере…", token =>
+            {
+                try
+                {
+                    current = connection.Info(edit.RemotePath);
+                    if (current != null && edit.ChangedOnServer(current) && !AskServerChanged(edit)) skipped = true;
+                    else
+                    {
+                        new SftpTransfers(connection, token, (destination, replace) => FileConflict.Cancel, (name, done, total) => { })
+                            .Put(edit.LocalPath, edit.RemotePath, current != null, current?.Permissions ?? edit.Permissions);
+                        current = connection.Info(edit.RemotePath);
+                        saved = true;
+                    }
+                }
+                catch (Exception ex) when (IsFileError(ex) && !(ex is SftpProtocolException)) { failure = ex.Message; }
+                return connection.List(directory, token);
+            }, items =>
+            {
+                if (directory == remote.DirectoryPath) remote.Load(directory, items);
+                status.Text = failure != null ? "Не удалось сохранить «" + edit.Name + "» на сервере: " + failure
+                    : saved ? "Сохранено на сервере: " + edit.Name + " · " + DateTime.Now.ToString("HH:mm")
+                    : "«" + edit.Name + "» на сервере не изменён.";
+            });
+            edits.Complete(edit, saved, skipped, current);
+        }
+
+        private bool AskServerChanged(RemoteEdit edit)
+        {
+            try
+            {
+                return (bool)Invoke((Func<bool>)(() => !IsDisposed && MessageBox.Show(this,
+                    "Файл «" + edit.Name + "» на сервере изменился после открытия.\n\nЗаменить его на сервере вашей версией?", Text,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes));
+            }
+            catch (InvalidOperationException) { return false; }
+        }
+
         private async Task Transfer(string caption, Action<SftpTransfers> copy, bool refreshRemote)
         {
             var connection = client;
@@ -448,6 +571,10 @@ namespace SshManager
             if (operation != null && progressBar.Visible && args.CloseReason == CloseReason.UserClosing &&
                 MessageBox.Show(this, "Прервать передачу и закрыть окно?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes) args.Cancel = true;
+            var pending = edits.Pending.Select(edit => "«" + edit.Name + "»").ToArray();
+            if (!args.Cancel && pending.Length > 0 && args.CloseReason == CloseReason.UserClosing &&
+                MessageBox.Show(this, "Изменения в " + String.Join(", ", pending) + " ещё не сохранены на сервере. Закрыть окно?", Text,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) args.Cancel = true;
             base.OnFormClosing(args);
         }
 
@@ -456,6 +583,7 @@ namespace SshManager
             if (disposing)
             {
                 operation?.Cancel();
+                edits.Dispose();
                 Disconnect();
                 remoteMenu?.Dispose();
                 connectionWatch?.Dispose();
