@@ -10,7 +10,11 @@ from unittest import mock
 
 from ssh_manager import open_files
 from ssh_manager.open_files import Edits, cleanup_old
-from ssh_manager.transfer import Copies
+
+try:
+    from ssh_manager.transfer import Copies
+except ModuleNotFoundError:  # paramiko is installed with the package, not on every CI runner
+    Copies = None
 
 
 class FolderSftp:
@@ -144,6 +148,7 @@ class EditsTest(unittest.TestCase):
         self.assertTrue(recent.local_path.exists())
 
 
+@unittest.skipIf(Copies is None, "paramiko is not installed")
 class PutTest(unittest.TestCase):
     def test_put_replaces_and_keeps_permissions(self):
         with tempfile.TemporaryDirectory() as folder:
