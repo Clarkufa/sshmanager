@@ -1,4 +1,4 @@
-# Throwaway RDP and SSH server for testing SSH Manager (test account only).
+# Throwaway RDP and SSH server for testing Remote Manager (test account only).
 FROM ubuntu:24.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         xrdp xorgxrdp xfce4 xfce4-terminal dbus-x11 x11-xserver-utils xauth ssl-cert openssh-server fuse xclip \

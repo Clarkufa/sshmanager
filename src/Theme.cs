@@ -396,7 +396,7 @@ namespace SshManager
 
         public static void ShowError(IWin32Window owner, Exception exception)
         {
-            MessageBox.Show(owner, exception.Message, "SSH Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(owner, exception.Message, "Remote Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         private static void Trace(Graphics graphics, Pen pen, params int[] points)

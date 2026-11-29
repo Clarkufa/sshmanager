@@ -1,4 +1,4 @@
-# SSH Manager — заметки для ИИ-агентов
+# Remote Manager — заметки для ИИ-агентов
 
 Менеджер SSH- и RDP-подключений для Windows (WinForms, `src/`), Linux (GTK 3 + VTE, `linux/`) и macOS (SwiftUI, `macos/`).
 

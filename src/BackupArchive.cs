@@ -92,7 +92,7 @@ namespace SshManager
                 }
                 byte[] marker;
                 if (!files.TryGetValue(Marker, out marker) || !marker.SequenceEqual(Version))
-                    throw new InvalidDataException("Архив не является резервной копией SSH Manager поддерживаемой версии.");
+                    throw new InvalidDataException("Архив не является резервной копией Remote Manager поддерживаемой версии.");
                 files.Remove(Marker);
                 return files;
             }

@@ -10,7 +10,7 @@ namespace SshManager
     {
         public UpdateDialog(AppUpdate update)
         {
-            Text = "Обновление SSH Manager";
+            Text = "Обновление Remote Manager";
             Font = Theme.Body;
             ForeColor = Theme.Ink;
             BackColor = Theme.Canvas;

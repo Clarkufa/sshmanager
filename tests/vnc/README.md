@@ -1,6 +1,6 @@
 # Тестовый VNC-сервер
 
-Одноразовый сервер TigerVNC с рабочим столом XFCE и OpenSSH для проверки VNC-функций SSH Manager. Учётные данные только тестовые: VNC-пароль `VncTest1`, SSH `tester` / `Vnc-Test-2026`.
+Одноразовый сервер TigerVNC с рабочим столом XFCE и OpenSSH для проверки VNC-функций Remote Manager. Учётные данные только тестовые: VNC-пароль `VncTest1`, SSH `tester` / `Vnc-Test-2026`.
 
 ## Запуск (Docker, в том числе в WSL)
 

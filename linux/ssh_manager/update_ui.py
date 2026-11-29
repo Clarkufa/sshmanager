@@ -28,8 +28,8 @@ class UpdateController:
             self.check(manual=True)
 
     def offer(self, update):
-        """«Обновление SSH Manager» with the new and current versions (docs/ui-spec.md §4.7)."""
-        dialog = themed(Gtk.Dialog(title="Обновление SSH Manager", transient_for=self.owner, modal=True))
+        """«Обновление Remote Manager» with the new and current versions (docs/ui-spec.md §4.7)."""
+        dialog = themed(Gtk.Dialog(title="Обновление Remote Manager", transient_for=self.owner, modal=True))
         dialog_buttons(dialog, "Скачать обновление", cancel="Позже")
         area = dialog.get_content_area()
         area.set_border_width(18)
@@ -52,7 +52,7 @@ class UpdateController:
         details = "При установке системного пакета могут потребоваться права администратора."
         if any(session.live for session in self.owner.sessions) or self.owner.files:
             details = "Открытые сеансы SSH и окна SFTP будут закрыты.\n" + details
-        if confirm(self.owner, f"Установить версию {update.version} и перезапустить SSH Manager?", details):
+        if confirm(self.owner, f"Установить версию {update.version} и перезапустить Remote Manager?", details):
             self._install(update)
 
     def check(self, manual=False):

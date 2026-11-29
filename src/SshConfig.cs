@@ -50,7 +50,7 @@ namespace SshManager
                 try
                 {
                     if (!mutex.WaitOne(TimeSpan.FromSeconds(5)))
-                        throw new IOException("Файл config занят другим окном SSH Manager.");
+                        throw new IOException("Файл config занят другим окном Remote Manager.");
                 }
                 catch (AbandonedMutexException) { /* The previous writer exited. */ }
 

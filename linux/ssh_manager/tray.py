@@ -1,4 +1,4 @@
-"""Tray icon (StatusNotifier via Ayatana AppIndicator) with «Открыть SSH Manager» / «Выход» (docs/ui-spec.md §5)."""
+"""Tray icon (StatusNotifier via Ayatana AppIndicator) with «Открыть Remote Manager» / «Выход» (docs/ui-spec.md §5)."""
 
 import gi
 from gi.repository import Gtk
@@ -25,12 +25,12 @@ class Tray:
         try:
             indicator = module.Indicator.new("io.github.clarkufa.SSHManager", icon or "utilities-terminal",
                                              module.IndicatorCategory.APPLICATION_STATUS)
-            indicator.set_title("SSH Manager")
+            indicator.set_title("Remote Manager")
             indicator.set_status(module.IndicatorStatus.ACTIVE)
         except Exception:  # noqa: BLE001 - a broken indicator must not stop the app
             return
         menu = Gtk.Menu()
-        open_item = Gtk.MenuItem(label="Открыть SSH Manager")
+        open_item = Gtk.MenuItem(label="Открыть Remote Manager")
         open_item.connect("activate", lambda *_: window.restore())
         quit_item = Gtk.MenuItem(label="Выход")
         quit_item.connect("activate", lambda *_: window.quit_app())

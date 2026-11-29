@@ -1,4 +1,4 @@
-﻿# Renders SSH Manager windows to PNG. Emulates a higher system DPI by faking WinForms' DpiHelper
+﻿# Renders Remote Manager windows to PNG. Emulates a higher system DPI by faking WinForms' DpiHelper
 # (DeviceDpi) and scaling the app's fonts, which is what a system-DPI-aware app sees at that scale.
 param(
     [Parameter(Mandatory)] [string] $Exe,

@@ -135,12 +135,12 @@ struct MacBundleReplacement {
         let fm = FileManager.default
         // An app opened right from a download runs from a read-only random path (App Translocation).
         if live.path.contains("/AppTranslocation/") || live.path.hasPrefix("/Volumes/") {
-            throw UpdateInstallError(message: "SSH Manager запущен не из папки «Программы». "
+            throw UpdateInstallError(message: "Remote Manager запущен не из папки «Программы». "
                                      + "Перенесите его в «Программы», запустите оттуда и повторите обновление.")
         }
         guard live.pathExtension.lowercased() == "app", live.resolvingSymlinksInPath().path == live.path,
               let installed = try LocalFiles.item(live), installed.kind == .directory else {
-            throw UpdateInstallError(message: "Не удалось найти установленное приложение SSH Manager.")
+            throw UpdateInstallError(message: "Не удалось найти установленное приложение Remote Manager.")
         }
         guard fm.isWritableFile(atPath: live.deletingLastPathComponent().path) else {
             throw UpdateInstallError(message: "Нет прав на запись в папку «\(live.deletingLastPathComponent().path)». "
@@ -202,7 +202,7 @@ struct MacBundleReplacement {
         guard renamex_np(a.path, b.path, UInt32(RENAME_SWAP)) == 0 else {
             let code = errno
             if code == EPERM || code == EACCES {
-                throw UpdateInstallError(message: "macOS не разрешил SSH Manager заменить приложение. Включите SSH Manager в "
+                throw UpdateInstallError(message: "macOS не разрешил Remote Manager заменить приложение. Включите Remote Manager в "
                                          + "«Системные настройки → Конфиденциальность и безопасность → Управление приложениями» "
                                          + "и нажмите «Повторить».", permission: true)
             }
@@ -312,12 +312,12 @@ final class MacUpdates: ObservableObject {
             manualImage = image
             needsPermission = (error as? UpdateInstallError)?.permission == true
             message = needsPermission ? error.localizedDescription
-                : "Не удалось установить автоматически. \(error.localizedDescription) Файл скачан и проверен: можно открыть DMG и перенести SSH Manager в «Программы»."
+                : "Не удалось установить автоматически. \(error.localizedDescription) Файл скачан и проверен: можно открыть DMG и перенести Remote Manager в «Программы»."
         }
     }
 }
 
-/// «Обновление SSH Manager» (docs/ui-spec.md §4.7).
+/// «Обновление Remote Manager» (docs/ui-spec.md §4.7).
 struct MacUpdateView: View {
     @ObservedObject var updates: MacUpdates
     @Environment(\.dismiss) private var dismiss
@@ -365,7 +365,7 @@ struct MacUpdateView: View {
             Button("Нет", role: .cancel) {}
             Button("Да") { updates.install() }
         } message: {
-            Text("Установить версию \(updates.available?.version.description ?? "") и перезапустить SSH Manager?\n\nОткрытые сеансы SSH и окна SFTP будут закрыты.")
+            Text("Установить версию \(updates.available?.version.description ?? "") и перезапустить Remote Manager?\n\nОткрытые сеансы SSH и окна SFTP будут закрыты.")
         }
     }
 }

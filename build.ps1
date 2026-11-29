@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $dotnet = (Get-Command dotnet -CommandType Application).Source
 $sdk = & $dotnet --list-sdks | Select-Object -Last 1
-if ($sdk -notmatch '^(\S+) \[(.+)\]$') { throw 'A .NET SDK is required to build SSH Manager.' }
+if ($sdk -notmatch '^(\S+) \[(.+)\]$') { throw 'A .NET SDK is required to build Remote Manager.' }
 $compiler = Join-Path $Matches[2] "$($Matches[1])\Roslyn\bincore\csc.dll"
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 if (-not (Test-Path -LiteralPath $framework)) {

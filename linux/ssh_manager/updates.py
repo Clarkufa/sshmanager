@@ -41,7 +41,7 @@ class UpdateRedirects(HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not trusted_url(newurl):
-            raise URLError("Недопустимая ссылка на обновление SSH Manager.")
+            raise URLError("Недопустимая ссылка на обновление Remote Manager.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -79,7 +79,7 @@ class Update:
     def from_release(cls, data, *, current, name):
         release = json.loads(data)
         if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
-            raise UpdateError("GitHub не вернул стабильный выпуск SSH Manager.")
+            raise UpdateError("GitHub не вернул стабильный выпуск Remote Manager.")
         tag = release.get("tag_name")
         if not isinstance(tag, str) or not tag.startswith("v"):
             raise UpdateError("Не удалось определить версию выпуска.")

@@ -36,16 +36,16 @@ def setup_dialogs():
             ("InstallDone", 50, 50, 290, 146, 3, "Установка [ProductName]", "Close", "Close", "Close"),
         ],
         "Control": [
-            ("InstallOptions", "Heading", "Text", 16, 14, 258, 20, 3, None, "{\\TitleFont}Установка SSH Manager", None, None),
+            ("InstallOptions", "Heading", "Text", 16, 14, 258, 20, 3, None, "{\\TitleFont}Установка Remote Manager", None, None),
             ("InstallOptions", "Description", "Text", 16, 42, 258, 29, 3, None,
-             "Ярлык SSH Manager появится в меню «Пуск». Можно также добавить ярлык на рабочий стол.", None, None),
+             "Ярлык Remote Manager появится в меню «Пуск». Можно также добавить ярлык на рабочий стол.", None, None),
             ("InstallOptions", "Desktop", "CheckBox", 16, 76, 256, 16, 3, "DESKTOPSHORTCUT", "Создать ярлык на рабочем столе", "Install", None),
             ("InstallOptions", "Install", "PushButton", 143, 107, 66, 18, 3, None, "Установить", "Cancel", None),
             ("InstallOptions", "Cancel", "PushButton", 217, 107, 57, 18, 3, None, "Отмена", "Desktop", None),
-            ("InstallDone", "Heading", "Text", 16, 14, 258, 22, 3, None, "{\\TitleFont}SSH Manager установлен", None, None),
+            ("InstallDone", "Heading", "Text", 16, 14, 258, 22, 3, None, "{\\TitleFont}Remote Manager установлен", None, None),
             ("InstallDone", "PinTitle", "Text", 16, 45, 258, 17, 3, None, "{\\BoldFont}Закрепить на панели задач", None, None),
             ("InstallDone", "PinHelp", "Text", 16, 65, 258, 40, 3, None,
-             "Найдите SSH Manager через «Пуск», нажмите правой кнопкой и выберите «Закрепить на панели задач».", None, None),
+             "Найдите Remote Manager через «Пуск», нажмите правой кнопкой и выберите «Закрепить на панели задач».", None, None),
             ("InstallDone", "Close", "PushButton", 211, 116, 63, 18, 3, None, "Готово", "Close", None),
         ],
         "ControlEvent": [
@@ -69,7 +69,7 @@ def package(app, output, file_version):
         cabinet = work / "payload.cab"
         msilib.FCICreate(str(cabinet), [(str(app), file_id)])
         target = work / output.name
-        db = msilib.init_database(str(target), schema, "SSH Manager", product, product_version, "SSH Manager")
+        db = msilib.init_database(str(target), schema, "Remote Manager", product, product_version, "Remote Manager")
         db.Close()
         use_russian_codepage(target, work)
         db = msilib.OpenDatabase(str(target), msilib.MSIDBOPEN_TRANSACT)
@@ -90,7 +90,7 @@ def package(app, output, file_version):
                          ("SecureCustomProperties", "OLDERPRODUCTS;NEWERPRODUCTS;DESKTOPSHORTCUT")],
             "Binary": [("AppCheck", msilib.Binary(str(app)))],
             "CustomAction": [("CheckApplicationClosed", 2, "AppCheck", '--msi-check-running "[#AppExecutable]"')],
-            "Error": [(1722, "SSH Manager запущен. Выберите «Выход» в меню значка рядом с часами и снова запустите установщик.")],
+            "Error": [(1722, "Remote Manager запущен. Выберите «Выход» в меню значка рядом с часами и снова запустите установщик.")],
             "Directory": [
                 ("TARGETDIR", None, "SourceDir"),
                 ("LocalAppDataFolder", "TARGETDIR", "."),
@@ -107,20 +107,20 @@ def package(app, output, file_version):
             "Registry": [("ShortcutKey", 1, r"Software\SshManager\Installer", "Shortcut", "#1", "MenuShortcut"),
                          ("InstallPath", 1, r"Software\SshManager\Installer", "InstallPath", f"[#{file_id}]", "MenuShortcut"),
                          ("DesktopShortcutKey", 1, r"Software\SshManager\Installer", "DesktopShortcut", "#1", "DesktopShortcut")],
-            "Feature": [("App", None, "SSH Manager", None, 1, 1, "INSTALLDIR", 0),
+            "Feature": [("App", None, "Remote Manager", None, 1, 1, "INSTALLDIR", 0),
                         ("DesktopShortcut", "App", "Ярлык на рабочем столе", None, 0, 2, None, 0)],
             "Condition": [("DesktopShortcut", 1, "DESKTOPSHORTCUT=1")],
             "FeatureComponents": [("App", "Application"), ("App", "MenuShortcut"), ("DesktopShortcut", "DesktopShortcut")],
             "File": [(file_id, "Application", "SSHMAN~1.EXE|SshManager.exe", app.stat().st_size, file_version, None, 512, 1)],
-            "Shortcut": [("StartLink", "ProgramMenuFolder", "SSHMG~1|SSH Manager", "MenuShortcut", f"[#{file_id}]",
+            "Shortcut": [("StartLink", "ProgramMenuFolder", "REMOTE~1|Remote Manager", "MenuShortcut", f"[#{file_id}]",
                           None, "Управление подключениями OpenSSH", None, None, None, 1, "INSTALLDIR"),
-                         ("DesktopLink", "DesktopFolder", "SSHMG~1|SSH Manager", "DesktopShortcut", f"[#{file_id}]",
+                         ("DesktopLink", "DesktopFolder", "REMOTE~1|Remote Manager", "DesktopShortcut", f"[#{file_id}]",
                           None, "Управление подключениями OpenSSH", None, None, None, 1, "INSTALLDIR")],
             "Media": [(1, 1, None, "#payload.cab", None, None)],
             "Upgrade": [(upgrade, None, product_version, None, 0, None, "OLDERPRODUCTS"),
                         (upgrade, product_version, None, None, 2, None, "NEWERPRODUCTS")],
-            "LaunchCondition": [("NOT ALLUSERS", "SSH Manager устанавливается для текущего пользователя."),
-                                ("NOT NEWERPRODUCTS", "Уже установлена более новая версия SSH Manager.")],
+            "LaunchCondition": [("NOT ALLUSERS", "Remote Manager устанавливается для текущего пользователя."),
+                                ("NOT NEWERPRODUCTS", "Уже установлена более новая версия Remote Manager.")],
             "InstallUISequence": [("InstallOptions", "NOT Installed", 1250), ("ExecuteAction", None, 1300),
                                   ("InstallDone", "NOT Installed", -1)],
             "AdminUISequence": [("ExecuteAction", None, 1300)],

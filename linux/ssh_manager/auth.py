@@ -56,7 +56,7 @@ class Vault:
         if action == "store":
             if not password or any(char in password for char in "\0\r\n") or len(password.encode()) > 1022:
                 raise ValueError("Пароль должен быть одной строкой длиной до 1022 байт.")
-            arguments += ["--label", f"SSH Manager · {account.user}@{account.host}:{account.port}"]
+            arguments += ["--label", f"Remote Manager · {account.user}@{account.host}:{account.port}"]
         result = subprocess.run(arguments + ["application", "io.github.clarkufa.SSHManager", "account", account.key],
                                 input=password or "", text=True, encoding="utf-8", capture_output=True, timeout=15)
         if action == "lookup":

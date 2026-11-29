@@ -115,7 +115,7 @@ enum BackupArchive {
         }
     }
 
-    static func invalid() -> ManagerError { ManagerError("Архив повреждён или имеет неподдерживаемый формат SSH Manager.") }
+    static func invalid() -> ManagerError { ManagerError("Архив повреждён или имеет неподдерживаемый формат Remote Manager.") }
     static func tooLarge() -> ManagerError { ManagerError("Превышен допустимый объём резервной копии.") }
 }
 

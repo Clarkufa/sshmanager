@@ -256,7 +256,7 @@ namespace SshManager
                 mutex = new Mutex(false, name);
                 try
                 {
-                    if (!mutex.WaitOne(TimeSpan.FromSeconds(5))) throw new IOException("Файлы SSH Manager сейчас заняты.");
+                    if (!mutex.WaitOne(TimeSpan.FromSeconds(5))) throw new IOException("Файлы Remote Manager сейчас заняты.");
                 }
                 catch (AbandonedMutexException) { }
                 catch { mutex.Dispose(); throw; }

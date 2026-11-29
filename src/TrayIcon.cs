@@ -42,7 +42,7 @@ namespace SshManager
             data.Flags = message | showIcon | tip | showTip;
             data.CallbackMessage = ShellCallback;
             data.Icon = icon.Handle;
-            data.Tip = "SSH Manager";
+            data.Tip = "Remote Manager";
             registered = ShellNotifyIcon(Add, ref data) || ShellNotifyIcon(Modify, ref data);
             data.Version = 4;
             version4 = registered && ShellNotifyIcon(SetVersion, ref data);

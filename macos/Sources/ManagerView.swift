@@ -6,7 +6,7 @@ struct SSHManagerApp: App {
     @StateObject private var manager = Manager()
     @StateObject private var updates = MacUpdates()
     var body: some Scene {
-        Window("SSH Manager", id: "main") {
+        Window("Remote Manager", id: "main") {
             ManagerView(manager: manager, updates: updates)
                 .frame(minWidth: 800, minHeight: 480)
                 .preferredColorScheme(manager.settings.appearance.scheme)
@@ -193,7 +193,7 @@ private struct ColumnLayout {
     }
 }
 
-/// Logo, «SSH Manager», quick connect and the window buttons (docs/ui-spec.md §2.1).
+/// Logo, «Remote Manager», quick connect and the window buttons (docs/ui-spec.md §2.1).
 private struct WorkspaceHeader: View {
     @ObservedObject var manager: Manager
     let columns: ColumnLayout
@@ -202,7 +202,7 @@ private struct WorkspaceHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             AppMark(size: 32)
-            Text("SSH Manager").font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
+            Text("Remote Manager").font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
             Spacer(minLength: 6)
             QuickConnectField(manager: manager)
             Spacer(minLength: 6)

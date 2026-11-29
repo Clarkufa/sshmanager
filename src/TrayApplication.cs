@@ -23,8 +23,8 @@ namespace SshManager
                     if (ActivationWindow.Request(instanceName)) return;
                     if (startup.ElapsedMilliseconds >= 3000)
                     {
-                        MessageBox.Show("SSH Manager уже запущен. Откройте его с помощью значка в трее.",
-                            "SSH Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show("Remote Manager уже запущен. Откройте его с помощью значка в трее.",
+                            "Remote Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
                     Thread.Sleep(30);
@@ -61,7 +61,7 @@ namespace SshManager
             this.window = window;
             restoreState = FormWindowState.Normal;
             menu = Theme.Menu();
-            menu.Items.Add(Theme.MenuItem("Открыть SSH Manager", Glyph.Terminal, (sender, args) => RequestRestore()));
+            menu.Items.Add(Theme.MenuItem("Открыть Remote Manager", Glyph.Terminal, (sender, args) => RequestRestore()));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, (sender, args) => Application.Exit());
             notification = new TrayIcon(window.Icon ?? SystemIcons.Application, menu, Restore);

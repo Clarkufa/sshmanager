@@ -233,7 +233,7 @@ namespace SshManager
             using (var worker = assembly.GetManifestResourceStream("SshManager.RdpWorker." + arch + ".exe"))
             using (var sha = SHA256.Create())
             {
-                if (worker == null) throw new IOException("FreeRDP is missing from this SSH Manager build.");
+                if (worker == null) throw new IOException("FreeRDP is missing from this Remote Manager build.");
                 byte[] hash = sha.ComputeHash(worker);
                 string baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "SSH Manager", "FreeRDP", BitConverter.ToString(hash).Replace("-", ""));

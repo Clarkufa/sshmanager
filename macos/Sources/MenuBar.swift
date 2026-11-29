@@ -1,6 +1,6 @@
 import AppKit
 
-/// The menu bar icon with «Открыть SSH Manager» / «Выход» (docs/ui-spec.md §5). Closing the window keeps the
+/// The menu bar icon with «Открыть Remote Manager» / «Выход» (docs/ui-spec.md §5). Closing the window keeps the
 /// app running with its sessions; the icon, the Dock icon or launching again shows the window.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static var reopen: (() -> Void)?
@@ -15,10 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let image = NSApp.applicationIconImage.copy() as? NSImage
             image?.size = NSSize(width: 18, height: 18)
             button.image = image
-            button.toolTip = "SSH Manager"
+            button.toolTip = "Remote Manager"
         }
         let menu = NSMenu()
-        let open = NSMenuItem(title: "Открыть SSH Manager", action: #selector(showWindow), keyEquivalent: "")
+        let open = NSMenuItem(title: "Открыть Remote Manager", action: #selector(showWindow), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
         menu.addItem(.separator())

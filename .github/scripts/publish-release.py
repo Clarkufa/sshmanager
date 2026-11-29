@@ -66,7 +66,7 @@ if not publish:
     sys.exit(0)
 
 uploads = [str(dist / name) + (f"#{label}" if label else "") for name, label in labels.items()]
-gh("release", "create", tag, *uploads, "--repo", repo, "--verify-tag", "--title", f"SSH Manager {version} - Windows, macOS, Linux",
+gh("release", "create", tag, *uploads, "--repo", repo, "--verify-tag", "--title", f"Remote Manager {version} - Windows, macOS, Linux",
    "--notes-file", str(notes), "--draft", "--latest=false")
 draft = json.loads(gh("release", "view", tag, "--repo", repo, "--json", "isDraft,assets").stdout)
 assets = {asset["name"]: asset for asset in draft["assets"]}

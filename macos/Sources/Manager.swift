@@ -254,7 +254,7 @@ final class Manager: ObservableObject {
                 profile.user = target.user
                 try profile.validate()
                 connectVnc(profile, new: true)
-                notice = Notice(title: "SSH Manager", text: "Сохранить подключение «\(target.host)»?") { [weak self] in
+                notice = Notice(title: "Remote Manager", text: "Сохранить подключение «\(target.host)»?") { [weak self] in
                     do { try self?.storeVnc(profile, editing: false) } catch { self?.show(error) }
                 }
                 return
@@ -267,7 +267,7 @@ final class Manager: ObservableObject {
                 desktop.user = target.user
                 try desktop.validate()
                 connectDesktop(desktop, new: true)
-                notice = Notice(title: "SSH Manager", text: "Сохранить подключение «\(target.host)»?") { [weak self] in
+                notice = Notice(title: "Remote Manager", text: "Сохранить подключение «\(target.host)»?") { [weak self] in
                     do { try self?.storeQuickDesktop(desktop) } catch { self?.show(error) }
                 }
                 return
@@ -279,7 +279,7 @@ final class Manager: ObservableObject {
             profile.port = target.port == 22 ? "" : String(target.port)
             transient.insert(alias.lowercased())
             startSession(profile, noForwarding: false, direct: true)
-            notice = Notice(title: "SSH Manager", text: "Сохранить подключение «\(alias)»?") { [weak self] in
+            notice = Notice(title: "Remote Manager", text: "Сохранить подключение «\(alias)»?") { [weak self] in
                 guard let self else { return }
                 do {
                     try self.save(profile, original: nil, password: "", removePassword: false)
@@ -298,7 +298,7 @@ final class Manager: ObservableObject {
     }
 
     func removeSnippet(_ snippet: Snippet) {
-        notice = Notice(title: "SSH Manager", text: "Удалить команду «\(snippet.name)»?") { [weak self] in
+        notice = Notice(title: "Remote Manager", text: "Удалить команду «\(snippet.name)»?") { [weak self] in
             self?.updateSettings { $0.snippets.removeAll { $0.id == snippet.id } }
         }
     }
@@ -351,7 +351,7 @@ final class Manager: ObservableObject {
             } catch { show(error) }
         }
         reload()
-        if notice == nil { notice = Notice(title: "SSH Manager", text: "Импортировано подключений: \(added).") }
+        if notice == nil { notice = Notice(title: "Remote Manager", text: "Импортировано подключений: \(added).") }
     }
 
     func copyKey(to profile: Profile) {
@@ -482,7 +482,7 @@ final class Manager: ObservableObject {
     func hasPassword(_ profile: Profile) -> Bool { (try? Passwords.read(profile.account)) != nil }
 
     func remove(_ profile: Profile) {
-        notice = Notice(title: "SSH Manager", text: "Удалить подключение «\(profile.alias)» из SSH config?") { [weak self] in
+        notice = Notice(title: "Remote Manager", text: "Удалить подключение «\(profile.alias)» из SSH config?") { [weak self] in
             guard let self else { return }
             do { try self.config.update(nil, replacing: profile) }
             catch { self.show(error); return }
@@ -552,7 +552,7 @@ final class Manager: ObservableObject {
     func cancelGroupEditor() { pendingMove = nil }
 
     func removeGroup(_ group: ServerGroup) {
-        notice = Notice(title: "SSH Manager",
+        notice = Notice(title: "Remote Manager",
                         text: "Удалить вкладку «\(group.name)»? Её подключения будут доступны во вкладке «Все серверы».") { [weak self] in
             guard let self else { return }
             self.updateSettings {
@@ -644,7 +644,7 @@ final class Manager: ObservableObject {
     }
 
     func removeDesktop(_ profile: DesktopProfile) {
-        notice = Notice(title: "SSH Manager", text: "Удалить RDP-подключение «\(profile.name)»?") { [weak self] in
+        notice = Notice(title: "Remote Manager", text: "Удалить RDP-подключение «\(profile.name)»?") { [weak self] in
             self?.updateSettings { $0.desktops.removeAll { $0.id == profile.id } }
             do { try Passwords.set(nil, for: profile.keychainAccount) } catch { self?.show(error) }
         }
@@ -723,7 +723,7 @@ final class Manager: ObservableObject {
     }
 
     func removeVnc(_ profile: VncProfile) {
-        notice = Notice(title: "SSH Manager", text: "Удалить VNC-подключение «\(profile.name)»?") { [weak self] in
+        notice = Notice(title: "Remote Manager", text: "Удалить VNC-подключение «\(profile.name)»?") { [weak self] in
             guard let self else { return }
             do {
                 var latest = try ManagerSettings.load()
@@ -1015,7 +1015,7 @@ final class Manager: ObservableObject {
 
     var configPath: String { config.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
 
-    func show(_ error: Error) { notice = Notice(title: "SSH Manager", text: error.localizedDescription) }
+    func show(_ error: Error) { notice = Notice(title: "Remote Manager", text: error.localizedDescription) }
 }
 
 struct ProfileEditorState: Identifiable {

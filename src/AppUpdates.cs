@@ -374,7 +374,7 @@ namespace SshManager
                     IsInstalled(destination) != installed) throw new IOException("Не удалось определить файл приложения для обновления.");
                 var target = FileVersionInfo.GetVersionInfo(destination);
                 if (new Version(target.FileMajorPart, target.FileMinorPart, target.FileBuildPart) >= version)
-                    throw new IOException("На этом ПК уже есть эта или более новая версия SSH Manager.");
+                    throw new IOException("На этом ПК уже есть эта или более новая версия Remote Manager.");
                 string payload = Path.Combine(directory, installed ? AppUpdates.InstallerName : AppUpdates.ExecutableName);
                 AppUpdates.VerifyFile(payload, args[5]);
                 if (installed)
@@ -411,7 +411,7 @@ namespace SshManager
                     if (application.StartTime.ToFileTimeUtc() != started) return;
                     if (!String.Equals(application.MainModule.FileName, destination, StringComparison.OrdinalIgnoreCase))
                         throw new IOException("Путь запущенного приложения изменился.");
-                    if (!application.WaitForExit(25000)) throw new IOException("SSH Manager не закрылся. Повторите обновление.");
+                    if (!application.WaitForExit(25000)) throw new IOException("Remote Manager не закрылся. Повторите обновление.");
                 }
                 catch (InvalidOperationException) when (application.HasExited) { }
             }

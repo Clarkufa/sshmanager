@@ -34,7 +34,7 @@ codesign --verify --strict "$app"
 mkdir "$scratch/image"
 mv "$app" "$scratch/image/"
 ln -s /Applications "$scratch/image/Applications"
-hdiutil create -quiet -volname "SSH Manager" -srcfolder "$scratch/image" -format UDZO "$scratch/SSH-Manager-macOS.dmg"
+hdiutil create -quiet -volname "Remote Manager" -srcfolder "$scratch/image" -format UDZO "$scratch/SSH-Manager-macOS.dmg"
 if [[ "$signer" != "-" ]]; then
     codesign --force --timestamp --sign "$signer" "$scratch/SSH-Manager-macOS.dmg"
 fi

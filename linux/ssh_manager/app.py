@@ -50,7 +50,7 @@ def app_icon():
 
 class Window(Gtk.ApplicationWindow):
     def __init__(self, application, config):
-        super().__init__(application=application, title="SSH Manager " + VERSION)
+        super().__init__(application=application, title="Remote Manager " + VERSION)
         mark(self, "sshm")
         self.config = config
         self.vault = Vault()
@@ -128,7 +128,7 @@ class Window(Gtk.ApplicationWindow):
 
     # --- layout helpers ---------------------------------------------------------------------
     def header(self):
-        """Logo, «SSH Manager», quick connect and the window buttons (docs/ui-spec.md §2.1)."""
+        """Logo, «Remote Manager», quick connect and the window buttons (docs/ui-spec.md §2.1)."""
         row = Gtk.Box(spacing=8, margin_start=16, margin_end=16, margin_top=8, margin_bottom=8)
         row.set_size_request(-1, 54)
         icon = app_icon()
@@ -138,7 +138,7 @@ class Window(Gtk.ApplicationWindow):
                                False, False, 0)
             except GLib.Error:
                 pass
-        title = Gtk.Label(label="SSH Manager", xalign=0)
+        title = Gtk.Label(label="Remote Manager", xalign=0)
         mark(title, "sshm-emphasis")
         row.pack_start(title, False, False, 4)
         row.pack_start(self.quick, True, True, 6)

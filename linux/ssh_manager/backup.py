@@ -1,4 +1,4 @@
-"""Portable Linux archives for SSH Manager, with authenticated encryption for passwords."""
+"""Portable Linux archives for Remote Manager, with authenticated encryption for passwords."""
 
 import datetime
 import hashlib
@@ -117,7 +117,7 @@ def decode(path, password):
             raise ValueError("Для переноса сохранённых паролей нужен зашифрованный архив.")
         contents = {name: archive.read(name) for name in names}
     if contents.pop(MARKER, None) != FORMAT or CONFIG not in contents or STORE not in contents:
-        raise ValueError("Этот файл не является резервной копией Linux-версии SSH Manager.")
+        raise ValueError("Этот файл не является резервной копией Linux-версии Remote Manager.")
     document = Document(contents[CONFIG])
     valid = accounts(document, parse_settings(contents[STORE]))
     for name, value in contents.items():

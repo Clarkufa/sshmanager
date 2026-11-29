@@ -1,4 +1,4 @@
-# Throwaway VNC and SSH server for testing SSH Manager (test account only).
+# Throwaway VNC and SSH server for testing Remote Manager (test account only).
 # VNC password: VncTest1 (classic VNC passwords use 8 characters). SSH: tester / Vnc-Test-2026.
 FROM ubuntu:24.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

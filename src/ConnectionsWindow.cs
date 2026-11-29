@@ -70,7 +70,7 @@ namespace SshManager
             catch (Exception ex) when (Theme.IsFileError(ex)) { /* Reload reports this when the window opens. */ }
             Theme.IsDark = groups.DarkTheme;
             backup = new BackupCommands(this, sshDirectory, groupsPath, () => Reload());
-            Text = "SSH Manager " + AppUpdates.CurrentVersion.ToString(3);
+            Text = "Remote Manager " + AppUpdates.CurrentVersion.ToString(3);
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = Theme.Body;
             ForeColor = Theme.Ink;
@@ -104,7 +104,7 @@ namespace SshManager
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             for (int i = 3; i < header.ColumnCount; i++) header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.Controls.Add(new PictureBox { Image = Theme.AppMark(), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(32, 32), Anchor = AnchorStyles.Left, Margin = Padding.Empty }, 0, 0);
-            catalogTitle = new Label { Text = "SSH Manager", Font = Theme.Emphasis, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) };
+            catalogTitle = new Label { Text = "Remote Manager", Font = Theme.Emphasis, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) };
             header.Controls.Add(catalogTitle, 1, 0);
             add.Anchor = AnchorStyles.Right;
             serversButton = Theme.Button("Серверы", 94, glyph: Glyph.Server);
@@ -510,7 +510,7 @@ namespace SshManager
                     throw new IOException("Завершите текущее действие перед установкой обновления.");
 
                 bool sessionsOpen = (sessions?.CountOpen() ?? 0) > 0 || fileWindows.Count > 0;
-                string message = "Установить версию " + update.Version.ToString(3) + " и перезапустить SSH Manager?";
+                string message = "Установить версию " + update.Version.ToString(3) + " и перезапустить Remote Manager?";
                 if (sessionsOpen) message += "\n\nОткрытые сеансы SSH и окна SFTP будут закрыты.";
                 if (MessageBox.Show(this, message, "Установить обновление", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;

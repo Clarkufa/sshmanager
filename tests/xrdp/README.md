@@ -1,6 +1,6 @@
 # Тестовый RDP-сервер
 
-Одноразовый сервер xrdp с рабочим столом XFCE и OpenSSH для проверки RDP- и SSH-функций SSH Manager. Учётная запись только тестовая: `tester` / `Rdp-Test-2026`.
+Одноразовый сервер xrdp с рабочим столом XFCE и OpenSSH для проверки RDP- и SSH-функций Remote Manager. Учётная запись только тестовая: `tester` / `Rdp-Test-2026`.
 
 ## Запуск (Docker, в том числе в WSL)
 

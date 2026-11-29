@@ -1,7 +1,7 @@
 Name:           ssh-manager-desktop
 Version:        %{ssh_manager_version}
 Release:        1
-Summary:        Native SSH, SFTP and RDP desktop manager
+Summary:        Remote Manager: SSH, SFTP, RDP and VNC connections
 License:        MIT
 URL:            https://github.com/Clarkufa/sshmanager
 Source0:        ssh-manager-linux-%{version}.tar.gz

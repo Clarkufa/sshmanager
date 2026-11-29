@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=SSH Manager
-Comment=SSH and SFTP connection manager
-Comment[ru]=Менеджер подключений SSH и SFTP
+Name=Remote Manager
+Comment=SSH, SFTP, RDP and VNC connection manager
+Comment[ru]=Менеджер подключений SSH, SFTP, RDP и VNC
 Exec=ssh-manager
 Icon=ssh-manager
 Terminal=false
