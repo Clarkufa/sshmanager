@@ -15,7 +15,7 @@ internal sealed record PaletteCommand(string Section, string Badge, string Title
 /// </summary>
 internal sealed class CommandPalette : Border
 {
-    private static readonly string[] Order = { "Серверы", "Открытые сеансы", "Действия" };
+    private static readonly string[] Order = { "Серверы", "Открытые сеансы", "Команды", "Действия" };
     private readonly TextBox query = new() { Watermark = "Найти сервер, сеанс или действие", FontSize = 16, Classes = { "bare" } };
     private readonly StackPanel results = new() { Margin = new Thickness(8) };
     private readonly List<(PaletteCommand Command, Button Row)> shown = new();

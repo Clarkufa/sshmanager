@@ -22,17 +22,19 @@ internal sealed class WindowsPty : IPty
     private int disposed;
 
     public event Action OutputAvailable;
+    public int ProcessId { get; }
 
     private WindowsPty(IntPtr console, SafeProcessHandle process, Stream reader, Stream writer)
     {
         this.console = console;
         this.process = process;
+        ProcessId = GetProcessId(process);
         StartWorker(() => ReadOutput(reader));
         StartWorker(() => WriteInput(writer));
         StartWorker(WaitForExit);
     }
 
-    public static WindowsPty Start(string executable, IReadOnlyList<string> arguments, int columns, int rows)
+    public static WindowsPty Start(string executable, IReadOnlyList<string> arguments, int columns, int rows, IReadOnlyDictionary<string, string> environment = null)
     {
         if (!CreatePipe(out var childInput, out var hostInput, IntPtr.Zero, 0)) throw new Win32Exception();
         using (childInput)
@@ -48,7 +50,7 @@ internal sealed class WindowsPty : IPty
                 {
                     reader = new FileStream(Duplicate(hostOutput), FileAccess.Read, 4096, false);
                     writer = new FileStream(Duplicate(hostInput), FileAccess.Write, 4096, false);
-                    var child = CreateChild(executable, arguments, pseudo);
+                    var child = CreateChild(executable, arguments, pseudo, environment);
                     return new WindowsPty(pseudo, child, reader, writer);
                 }
                 catch
@@ -175,7 +177,22 @@ internal sealed class WindowsPty : IPty
         return quoted.ToString();
     }
 
-    private static SafeProcessHandle CreateChild(string executable, IReadOnlyList<string> arguments, IntPtr pseudo)
+    private static SafeProcessHandle CreateChild(string executable, IReadOnlyList<string> arguments, IntPtr pseudo, IReadOnlyDictionary<string, string> environment)
+    {
+        // Extra variables (askpass) on top of this process's environment, as a Unicode block sorted by name.
+        IntPtr block = IntPtr.Zero;
+        if (environment is { Count: > 0 })
+        {
+            var all = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables()) all[(string)entry.Key] = (string)entry.Value;
+            foreach (var (name, value) in environment) all[name] = value;
+            block = Marshal.StringToHGlobalUni(string.Concat(all.Select(entry => entry.Key + "=" + entry.Value + "\0")) + "\0");
+        }
+        try { return CreateChildWith(executable, arguments, pseudo, block); }
+        finally { if (block != IntPtr.Zero) Marshal.FreeHGlobal(block); }
+    }
+
+    private static SafeProcessHandle CreateChildWith(string executable, IReadOnlyList<string> arguments, IntPtr pseudo, IntPtr environment)
     {
         IntPtr size = IntPtr.Zero;
         InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
@@ -192,7 +209,7 @@ internal sealed class WindowsPty : IPty
                 var startup = new StartupInfoEx { Info = new StartupInfo { Size = Marshal.SizeOf<StartupInfoEx>(), Flags = 0x100 }, Attributes = attributes };
                 var command = new StringBuilder(Quote(executable));
                 foreach (var argument in arguments) command.Append(' ').Append(Quote(argument));
-                if (!CreateProcess(executable, command, IntPtr.Zero, IntPtr.Zero, false, 0x00080000 | 0x00000400, IntPtr.Zero, null,
+                if (!CreateProcess(executable, command, IntPtr.Zero, IntPtr.Zero, false, 0x00080000 | 0x00000400, environment, null,
                         ref startup, out var child)) throw new Win32Exception();
                 CloseHandle(child.Thread);
                 return new SafeProcessHandle(child.Process, true);
@@ -230,6 +247,7 @@ internal sealed class WindowsPty : IPty
     [StructLayout(LayoutKind.Sequential)]
     private struct ProcessInfo { public IntPtr Process, Thread; public int ProcessId; private int threadId; }
 
+    [DllImport("kernel32.dll")] private static extern int GetProcessId(SafeProcessHandle process);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CreatePipe(out SafeFileHandle read, out SafeFileHandle write, IntPtr security, uint size);
     [DllImport("kernel32.dll")] private static extern int CreatePseudoConsole(Coord size, SafeFileHandle input, SafeFileHandle output, uint flags, out IntPtr pseudo);
     [DllImport("kernel32.dll")] private static extern int ResizePseudoConsole(IntPtr pseudo, Coord size);

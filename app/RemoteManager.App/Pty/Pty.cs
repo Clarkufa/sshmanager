@@ -9,14 +9,16 @@ public interface IPty : IDisposable
     void Send(byte[] bytes);
     void Resize(int columns, int rows);
     bool TryGetExitCode(out int code);
+    /// <summary>The program's process id (askpass checks that its client is a child of it).</summary>
+    int ProcessId { get; }
 }
 
 public static class PtyFactory
 {
-    public static IPty Start(string executable, IReadOnlyList<string> arguments, int columns, int rows) =>
+    public static IPty Start(string executable, IReadOnlyList<string> arguments, int columns, int rows, IReadOnlyDictionary<string, string> environment = null) =>
         OperatingSystem.IsWindows()
-            ? WindowsPty.Start(Resolve(executable), arguments, columns, rows)
-            : UnixPty.Start(executable, arguments, columns, rows);
+            ? WindowsPty.Start(Resolve(executable), arguments, columns, rows, environment)
+            : UnixPty.Start(executable, arguments, columns, rows, environment);
 
     /// <summary>A bare name such as «ssh» becomes the full path from PATH (CreateProcess needs one).</summary>
     public static string Resolve(string executable)

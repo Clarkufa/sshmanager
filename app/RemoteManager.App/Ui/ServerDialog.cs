@@ -22,6 +22,13 @@ internal sealed class ServerDialog : Dialog
 
     private readonly TextBox name = Input(), host = Input(), port = Input(), user = Input(), domain = Input(), key = Input("", "~/.ssh/id_ed25519"), jump = Input("", "Напрямую");
     private readonly TextBox password = Input().With(box => box.PasswordChar = '•');
+    private readonly TextBox forwards = Input("", "L 8080 localhost:80").With(box =>
+    {
+        box.AcceptsReturn = true;
+        box.Height = 76;
+        box.VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top;
+        box.FontFamily = new Avalonia.Media.FontFamily("JetBrains Mono, Cascadia Mono, Consolas, Menlo, monospace");
+    });
     private readonly ComboBox tab, via;
 
     public ServerDialog(Window owner, ServerCatalog catalog, ServerItem editing = null, ServerKind kind = ServerKind.Ssh) : base(owner, 560)
@@ -71,6 +78,7 @@ internal sealed class ServerDialog : Dialog
                 port.Text = ssh.Get("port");
                 key.Text = ssh.Keys.FirstOrDefault()?.Value ?? "";
                 jump.Text = ssh.Get("proxyjump");
+                forwards.Text = string.Join("\n", ssh.Forwards.Select(Short));
                 break;
             case ServerKind.Rdp:
                 port.Text = editing.Rdp.Port.ToString();
@@ -106,6 +114,7 @@ internal sealed class ServerDialog : Dialog
         {
             form.Children.Add(Field("Ключ", key));
             form.Children.Add(Field("Переход через (ProxyJump)", jump, "Псевдоним или user@host:port; несколько — через запятую."));
+            form.Children.Add(Field("Пробросы портов", forwards, "По строке на проброс: L 8080 localhost:80 — локальный, R 9000 localhost:9000 — обратный, D 1080 — SOCKS."));
         }
         if (kind == ServerKind.Vnc) form.Children.Add(Field("Через SSH-сервер", via, "Подключение пойдёт через SSH-туннель к выбранному серверу."));
         form.Children.Add(Field("Вкладка", tab));
@@ -144,8 +153,9 @@ internal sealed class ServerDialog : Dialog
     }
 
     /// <summary>`--save-test`: fill the form as a user would and press the main button; returns the error line or null.</summary>
-    internal string SubmitForTest(string alias, string address, string portText, string account, int tabIndex, int viaIndex = 0)
+    internal string SubmitForTest(string alias, string address, string portText, string account, int tabIndex, int viaIndex = 0, string forwardLines = null)
     {
+        if (forwardLines != null) forwards.Text = forwardLines;
         name.Text = alias;
         host.Text = address;
         port.Text = portText;
@@ -157,6 +167,33 @@ internal sealed class ServerDialog : Dialog
     }
 
     internal void DeleteForTest() { Delete(); Saved = true; }
+
+    /// <summary>"LocalForward 8080 localhost:80" → "L 8080 localhost:80" (how the field shows it).</summary>
+    private static string Short(string forward)
+    {
+        int space = forward.IndexOf(' ');
+        return space < 0 ? forward : forward[0] + forward[space..];
+    }
+
+    /// <summary>The field's lines as config lines; ConfigDocument.Validate checks ports and addresses.</summary>
+    private List<string> Forwards()
+    {
+        var list = new List<string>();
+        foreach (var raw in (forwards.Text ?? "").Split('\n'))
+        {
+            var parts = raw.Split(new[] { ' ', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) continue;
+            string kind = parts[0].ToUpperInvariant() switch
+            {
+                "L" or "LOCAL" or "LOCALFORWARD" => "LocalForward",
+                "R" or "REMOTE" or "REMOTEFORWARD" => "RemoteForward",
+                "D" or "DYNAMIC" or "DYNAMICFORWARD" => "DynamicForward",
+                _ => throw new ArgumentException("Проброс «" + raw.Trim() + "»: начните строку с L, R или D. Пример: L 8080 localhost:80."),
+            };
+            list.Add(kind + " " + string.Join(" ", parts.Skip(1)));
+        }
+        return list;
+    }
 
     private string TabId => tabIds[Math.Max(0, tab.SelectedIndex)];
     private static string NewId() => Guid.NewGuid().ToString("N");
@@ -189,7 +226,7 @@ internal sealed class ServerDialog : Dialog
         var values = new ConnectionValues
         {
             Alias = name.Text.Trim(), HostName = host.Text.Trim(), User = user.Text.Trim(), Port = port.Text.Trim(),
-            Keys = keys, ProxyJump = jump.Text.Trim(), Forwards = connection?.Forwards ?? new List<string>(),
+            Keys = keys, ProxyJump = jump.Text.Trim(), Forwards = Forwards(),
         };
         document.Update(connection, values);
         file.Save(document);

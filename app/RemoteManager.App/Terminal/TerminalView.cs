@@ -47,6 +47,12 @@ public sealed class TerminalView : Control
     public string Title { get; private set; } = "";
     public bool IsRunning => pty != null && !pty.TryGetExitCode(out _);
     public event Action Exited;
+    /// <summary>Enter pressed after the program ended (the panel reconnects).</summary>
+    public event Action EnterAfterExit;
+    /// <summary>The exit code once the program ended; null while it runs.</summary>
+    public int? ExitCode => pty != null && pty.TryGetExitCode(out int code) ? code : null;
+    public DateTime StartedAt { get; private set; }
+    private bool exitReported;
 
     public TerminalView()
     {
@@ -57,12 +63,17 @@ public sealed class TerminalView : Control
         fallback = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background, (_, _) => Pump());
     }
 
-    public void Start(string executable, IReadOnlyList<string> arguments, string title)
+    /// <summary>The running program's process id (0 before Start).</summary>
+    public int ProcessId => pty?.ProcessId ?? 0;
+
+    public void Start(string executable, IReadOnlyList<string> arguments, string title, IReadOnlyDictionary<string, string> environment = null)
     {
         Title = title;
         var size = GridSize();
         pty?.Dispose();
-        pty = PtyFactory.Start(executable, arguments, size.Width, size.Height);
+        pty = PtyFactory.Start(executable, arguments, size.Width, size.Height, environment);
+        exitReported = false;
+        StartedAt = DateTime.UtcNow;
         screen = new TerminalScreen(size.Width, size.Height, bytes => pty?.Send(bytes));
         pty.OutputAvailable += RequestPump;
         fallback.Start();
@@ -119,8 +130,9 @@ public sealed class TerminalView : Control
             if (keySentAt != 0 && outputSeenAt == 0) outputSeenAt = Stopwatch.GetTimestamp();
             InvalidateVisual();
         }
-        if (pty.TryGetExitCode(out _))
+        if (!exitReported && pty.TryGetExitCode(out _))
         {
+            exitReported = true;
             fallback.Stop();
             InvalidateVisual();
             Exited?.Invoke();
@@ -227,7 +239,11 @@ public sealed class TerminalView : Control
             e.Handled = true;
             return;
         }
-        if (!IsRunning) return;
+        if (!IsRunning)
+        {
+            if (pty != null && e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None) { EnterAfterExit?.Invoke(); e.Handled = true; }
+            return;
+        }
 
         byte[] sequence = null;
         if (control && !alt && e.Key >= Key.A && e.Key <= Key.Z) sequence = new[] { (byte)(e.Key - Key.A + 1) };
@@ -264,6 +280,16 @@ public sealed class TerminalView : Control
     }
 
     /// <summary>`--echo-test`: types as if from the keyboard and clears the last measurement.</summary>
+    /// <summary>A saved command as if typed: line breaks become Enter, and Enter at the end runs it.</summary>
+    public void SendCommand(string command)
+    {
+        if (!IsRunning) return;
+        pty.Send(System.Text.Encoding.UTF8.GetBytes(command.Replace("\r\n", "\r").Replace('\n', '\r') + "\r"));
+    }
+
+    /// <summary>The text on screen (tests).</summary>
+    public string VisibleText => screen?.VisibleText() ?? "";
+
     public void TypeForTest(string text)
     {
         LastEchoMilliseconds = 0;

@@ -18,6 +18,7 @@ internal sealed class UnixPty : IPty
     private readonly CancellationTokenSource closing = new();
     private readonly SafeFileHandle master;
     private readonly Process child;
+    public int ProcessId { get; }
     private int disposed;
 
     public event Action OutputAvailable;
@@ -26,11 +27,12 @@ internal sealed class UnixPty : IPty
     {
         this.master = master;
         this.child = child;
+        ProcessId = child.Id; // the helper execs the program, so the id stays the same
         new Thread(ReadOutput) { IsBackground = true }.Start();
         new Thread(WriteInput) { IsBackground = true }.Start();
     }
 
-    public static UnixPty Start(string executable, IReadOnlyList<string> arguments, int columns, int rows)
+    public static UnixPty Start(string executable, IReadOnlyList<string> arguments, int columns, int rows, IReadOnlyDictionary<string, string> environment = null)
     {
         int noControllingTerminal = OperatingSystem.IsMacOS() ? 0x20000 : 0x100;
         int fd = posix_openpt(2 | noControllingTerminal); // O_RDWR | O_NOCTTY
@@ -46,6 +48,7 @@ internal sealed class UnixPty : IPty
             var start = new ProcessStartInfo(helper) { UseShellExecute = false };
             foreach (var value in new[] { slave, columns.ToString(), rows.ToString(), executable }.Concat(arguments))
                 start.ArgumentList.Add(value);
+            foreach (var (name, value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;
             var process = Process.Start(start) ?? throw new IOException("Не удалось запустить " + executable + ".");
             return new UnixPty(master, process);
         }

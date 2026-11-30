@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -85,6 +86,7 @@ public partial class MainWindow : Window
 
         // Posted: closing the window inside Opened, before the app lifetime has started, throws.
         if (Option(args, "--save-test") is { } saveReport) Opened += (_, _) => Dispatcher.UIThread.Post(() => SaveTest(saveReport), DispatcherPriority.Background);
+        if (Option(args, "--ssh-live-test") is { } liveReport) Opened += (_, _) => Dispatcher.UIThread.Post(async () => await SshLiveTest(liveReport), DispatcherPriority.Background);
         int test = Array.IndexOf(args, "--echo-test");
         if (test >= 0 && test + 1 < args.Length)
             Opened += async (_, _) => await EchoTest(args[test + 1]);
@@ -203,17 +205,93 @@ public partial class MainWindow : Window
         foreach (var session in sessions)
             list.Add(new PaletteCommand("Открытые сеансы", session.Server.KindLabel, session.Title, session.State, "",
                 () => ShowSession(session), () => { NewPanel(); ShowSession(session); }));
+        foreach (var snippet in catalog.Groups.Snippets)
+            list.Add(new PaletteCommand("Команды", ">_", snippet.Name, snippet.Command.Split('\n')[0], "", () => SendSnippet(snippet)));
         void Action(string title, string hint, string key, Action run) => list.Add(new PaletteCommand("Действия", "›", title, hint, key, run));
         Action("Новый сервер", "Добавить SSH, RDP или VNC", "", () => EditServer(null));
         if (active?.Session?.Server is ServerItem current && catalog.Servers.Contains(current))
             Action("Изменить «" + current.Name + "»", "Профиль сервера активной панели", "", () => EditServer(current));
         Action("Настройки", "Тема, терминал, поведение", "", OpenSettings);
+        Action("Новая команда", "Сохранить команду для терминала", "", AddSnippet);
         if (panels.Count == 1) Action("Разделить окно", "Вторая панель справа", "", () => { NewPanel(); ShowWorkspace(); });
         if (panels.Count > 0) Action("Закрыть панель", "Активная панель", "", () => ClosePanel(active));
+        if (active?.Session is Session shown)
+        {
+            Action("Закрыть сеанс «" + shown.Title + "»", "Завершить подключение", "", () => CloseSession(shown));
+            if (!shown.Running && shown.Reconnect != null) Action("Переподключить «" + shown.Title + "»", "Запустить подключение снова", "", shown.Reconnect);
+        }
         Action(ActualThemeVariant == ThemeVariant.Dark ? "Светлая тема" : "Тёмная тема", "Оформление окна", "", () => SaveTheme(ActualThemeVariant != ThemeVariant.Dark));
         Action("Проверить доступность", "Опросить серверы сейчас", "", () => status.CheckNow());
         Action("Найти в списке серверов", "Поле поиска в колонке «Серверы»", "", () => servers.FocusSearch());
         return list;
+    }
+
+    // --- saved commands (tabs.xml «snippets», shared with 1.x) ----------------------------------------------
+
+    private bool broadcast;
+
+    /// <summary>To the session of the active panel, or to every running SSH session when «Во все открытые сеансы» is on.</summary>
+    private void SendSnippet(Snippet snippet)
+    {
+        var targets = broadcast ? sessions.Where(session => session.Running && session.Server.Kind == ServerKind.Ssh).ToList()
+            : active?.Session is { Running: true } current ? new List<Session> { current } : new List<Session>();
+        if (targets.Count == 0) { StatusLeft.Text = "Нет открытого SSH-сеанса для команды «" + snippet.Name + "»."; return; }
+        foreach (var target in targets) target.View.SendCommand(snippet.Command);
+        active?.Session?.View.Focus();
+    }
+
+    private async void AddSnippet()
+    {
+        var dialog = new SnippetDialog(this, catalog);
+        await dialog.ShowDialog(this);
+        if (dialog.Saved) Reload();
+    }
+
+    private void RemoveSnippet(Snippet snippet)
+    {
+        try
+        {
+            new GroupFile(catalog.TabsFile).Update(groups =>
+            {
+                int index = groups.Snippets.FindIndex(item => item.Name == snippet.Name && item.Command == snippet.Command);
+                if (index >= 0) groups.Snippets.RemoveAt(index);
+            });
+            Reload();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { StatusLeft.Text = error.Message; }
+    }
+
+    private MenuFlyout CommandsMenu()
+    {
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        var saved = catalog.Groups.Snippets;
+        if (saved.Count == 0) menu.Items.Add(new MenuItem { Header = "Сохранённых команд пока нет", IsEnabled = false });
+        foreach (var snippet in saved)
+        {
+            var item = new MenuItem { Header = snippet.Name };
+            ToolTip.SetTip(item, snippet.Command.Length > 300 ? snippet.Command[..300] + "…" : snippet.Command);
+            item.Click += (_, _) => SendSnippet(snippet);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var everywhere = new MenuItem { Header = "Во все открытые сеансы", ToggleType = MenuItemToggleType.CheckBox, IsChecked = broadcast };
+        everywhere.Click += (_, _) => broadcast = !broadcast;
+        menu.Items.Add(everywhere);
+        var add = new MenuItem { Header = "Добавить…" };
+        add.Click += (_, _) => AddSnippet();
+        menu.Items.Add(add);
+        if (saved.Count > 0)
+        {
+            var remove = new MenuItem { Header = "Удалить" };
+            foreach (var snippet in saved)
+            {
+                var item = new MenuItem { Header = snippet.Name };
+                item.Click += (_, _) => RemoveSnippet(snippet);
+                remove.Items.Add(item);
+            }
+            menu.Items.Add(remove);
+        }
+        return menu;
     }
 
     private void NewPanel()
@@ -232,18 +310,80 @@ public partial class MainWindow : Window
         }
         int same = sessions.Count(session => ReferenceEquals(session.Server, item));
         var opened = new Session(item, same == 0 ? item.Name : item.Name + " #" + (same + 1));
-        var arguments = customSsh ? new[] { "-F", catalog.ConfigPath, item.Name } : new[] { item.Name };
-        try { opened.View.Start(SshManager.Terminal.SshExecutable(), arguments, opened.Title); }
-        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
-        {
-            StatusLeft.Text = error.Message;
-            return;
-        }
-        opened.View.Exited += () => { RefreshSessions(); foreach (var panel in panels) if (panel.Session == opened) panel.Show(opened); };
+        if (!StartSsh(opened)) return;
+        opened.Reconnect = () => { opened.ReconnectAt = null; if (StartSsh(opened)) opened.View.Focus(); SessionChanged(opened); };
+        opened.View.Exited += () => SessionEnded(opened);
+        opened.View.EnterAfterExit += () => opened.Reconnect();
         sessions.Add(opened);
         catalog.RecordRecent(item);
         servers.Refresh();
         ShowSession(opened);
+    }
+
+    /// <summary>
+    /// Runs ssh for the session in its terminal. With a saved password the askpass of this app hands it to this
+    /// ssh process only; other questions of ssh stay in the terminal.
+    /// </summary>
+    private bool StartSsh(Session session)
+    {
+        var item = session.Server;
+        var arguments = customSsh ? new[] { "-F", catalog.ConfigPath, item.Name } : new[] { item.Name };
+        SshAskPass askpass = null;
+        Dictionary<string, string> environment = null;
+        try
+        {
+            var target = item.Ssh == null ? null : PasswordTarget.From(item.Ssh);
+            if (target != null && SshPasswords.Exists(target))
+            {
+                askpass = new SshAskPass(target);
+                environment = new Dictionary<string, string>();
+                askpass.SetEnvironment((name, value) => environment[name] = value);
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            askpass?.Dispose();
+            askpass = null;
+            environment = null; // without the saved password ssh simply asks in the terminal
+        }
+        try { session.View.Start(SshManager.Terminal.SshExecutable(), arguments, session.Title, environment); }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
+        {
+            askpass?.Dispose();
+            StatusLeft.Text = error.Message;
+            return false;
+        }
+        if (askpass != null)
+        {
+            askpass.Listen(session.View.ProcessId);
+            session.View.Exited += askpass.Dispose;
+        }
+        return true;
+    }
+
+    /// <summary>A lost connection reconnects by itself in 5 s when the setting is on and the session had been up for a while
+    /// (a server refusing at once would otherwise loop).</summary>
+    private void SessionEnded(Session session)
+    {
+        if (catalog.Groups.Preferences.AutoReconnect && session.Lost && session.Reconnect != null &&
+            DateTime.UtcNow - session.View.StartedAt > TimeSpan.FromSeconds(10))
+            session.ReconnectAt = DateTime.UtcNow.AddSeconds(5);
+        SessionChanged(session);
+    }
+
+    private void SessionChanged(Session session)
+    {
+        RefreshSessions();
+        foreach (var panel in panels) if (ReferenceEquals(panel.Session, session)) panel.UpdateState();
+    }
+
+    private void CloseSession(Session session)
+    {
+        session.ReconnectAt = null;
+        session.View.Stop();
+        sessions.Remove(session);
+        foreach (var panel in panels) if (ReferenceEquals(panel.Session, session)) panel.Show(null);
+        RefreshSessions();
     }
 
     private void ShowSession(Session session)
@@ -261,6 +401,8 @@ public partial class MainWindow : Window
         panel.Activated += Activate;
         panel.Split += _ => { if (panels.Count < 2) Activate(AddPanel()); ShowWorkspace(); };
         panel.Closed += ClosePanel;
+        panel.CloseSession += CloseSession;
+        panel.Commands += (owner, anchor) => { Activate(owner); CommandsMenu().ShowAt(anchor); };
         panels.Add(panel);
         Activate(panel);
         return panel;
@@ -313,6 +455,9 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
+        foreach (var waiting in sessions.Where(session => session.ReconnectAt != null).ToList())
+            if (waiting.ReconnectAt <= DateTime.UtcNow) waiting.Reconnect();
+            else SessionChanged(waiting);
         var view = active?.Session?.View;
         StatusLeft.Text = StatusLeft.Text is { Length: > 0 } text && !text.StartsWith(catalog.ConfigPath) && !text.StartsWith("~") ? text : catalog.ConfigPath;
         StatusRight.Text = $"Подключений: {catalog.Servers.Count}" + (view?.LastEchoMilliseconds > 0 ? $" · эхо {view.LastEchoMilliseconds:0} мс" : "") + " · 2.0";
@@ -333,6 +478,15 @@ public partial class MainWindow : Window
             Check("rename ssh", new ServerDialog(this, catalog, added).SubmitForTest("test-renamed", "10.9.9.9", "", "tester", 0) is null);
             var renamed = Find(ServerKind.Ssh, "test-renamed");
             Check("renamed: port 22, no tab, old alias gone", renamed is { Port: 22, TabId: null } && catalog.Servers.All(item => item.Name != "test-added"));
+            Check("forwards saved", new ServerDialog(this, catalog, renamed).SubmitForTest("test-renamed", "10.9.9.9", "", "tester", 0, forwardLines: "L 8080 localhost:80\nD 1080") is null);
+            var forwarded = Find(ServerKind.Ssh, "test-renamed");
+            Check("forwards in config", forwarded?.Ssh.Forwards.SequenceEqual(new[] { "LocalForward 8080 localhost:80", "DynamicForward 1080" }) == true);
+            var badForward = new ServerDialog(this, catalog, forwarded).SubmitForTest("test-renamed", "10.9.9.9", "", "tester", 0, forwardLines: "X 1");
+            Check("bad forward refused: " + badForward, badForward != null);
+            renamed = forwarded;
+            Check("snippet saved", new SnippetDialog(this, catalog).SubmitForTest("Тест", "echo one\necho two") is null);
+            Reload();
+            Check("snippet in tabs.xml", catalog.Groups.Snippets.Any(item => item.Name == "Тест" && item.Command == "echo one\necho two"));
             var bad = new ServerDialog(this, catalog).SubmitForTest("bad alias", "host", "", "", 0);
             Check("invalid alias refused: " + bad, bad != null);
             Check("add rdp", new ServerDialog(this, catalog, kind: ServerKind.Rdp).SubmitForTest("Тестовый RDP", "10.1.1.1", "", "user", 2) is null);
@@ -349,6 +503,70 @@ public partial class MainWindow : Window
             Check("deleted all three", catalog.Servers.All(item => !item.Name.StartsWith("Тестовый") && item.Name != "test-renamed"));
         }
         catch (Exception error) { lines.Add("FAIL exception " + error); }
+        File.WriteAllLines(output, lines);
+        Close();
+    }
+
+    // --- `--ssh-live-test REPORT` (bench, docs/testing): host-key question in the terminal, saved password via askpass
+    // RM_TEST_PASSWORD is the bench's test password; it is stored for the test server and removed afterwards.
+
+    private async Task SshLiveTest(string output)
+    {
+        var lines = new List<string>();
+        void Check(string what, bool ok) => lines.Add((ok ? "ok   " : "FAIL ") + what);
+        async Task<bool> WaitFor(Func<bool> condition, int seconds)
+        {
+            var until = DateTime.UtcNow.AddSeconds(seconds);
+            while (DateTime.UtcNow < until) { if (condition()) return true; await Task.Delay(100); }
+            return condition();
+        }
+        PasswordTarget target = null;
+        try
+        {
+            var item = catalog.Servers.First(server => server.Kind == ServerKind.Ssh && server.Name == "rm-bench");
+            target = PasswordTarget.From(item.Ssh);
+            var secret = SshPasswords.Encode(Environment.GetEnvironmentVariable("RM_TEST_PASSWORD") ?? "");
+            try { SshPasswords.Set(target, secret); } finally { SshPasswords.Clear(secret); }
+            OpenServer(item);
+            var view = sessions.Last().View;
+            Check("host key question shown in the terminal", await WaitFor(() => view.VisibleText.Contains("(yes/no"), 20));
+            view.TypeForTest("yes\r");
+            await Task.Delay(4000);
+            view.TypeForTest("echo RM-$((40+2))\r");
+            Check("logged in with the saved password", await WaitFor(() => view.VisibleText.Contains("RM-42"), 15));
+            Check("no password prompt on screen", !view.VisibleText.Contains("password:", StringComparison.OrdinalIgnoreCase));
+            SendSnippet(new Snippet("Проверка", "echo RM-$((6*7))X\necho RM-$((6*8))Y"));
+            Check("saved command with two lines ran", await WaitFor(() => view.VisibleText.Contains("RM-42X") && view.VisibleText.Contains("RM-48Y"), 10));
+            await Task.Delay(300);
+            Screenshot(Path.ChangeExtension(output, ".png"));
+            var session = sessions.Last();
+            view.TypeForTest("exit\r");
+            Check("session ended after exit, state «завершён»", await WaitFor(() => !view.IsRunning, 10) && session.State == "завершён");
+
+            session.Reconnect();
+            await Task.Delay(4000);
+            view.TypeForTest("echo RM-$((50+3))\r");
+            Check("reconnected with the saved password", await WaitFor(() => view.VisibleText.Contains("RM-53"), 15));
+
+            // A dropped connection (the server side of this session killed) reconnects by itself when enabled.
+            catalog.Groups.Preferences.AutoReconnect = true;
+            await WaitFor(() => DateTime.UtcNow - view.StartedAt > TimeSpan.FromSeconds(11), 15);
+            view.TypeForTest("kill -9 $PPID\r");
+            Check("lost connection, reconnect scheduled", await WaitFor(() => session.ReconnectAt != null, 15) && session.Lost);
+            await Task.Delay(1200);
+            Screenshot(Path.Combine(Path.GetDirectoryName(output)!, "lost.png"));
+            Check("reconnected by itself", await WaitFor(() => view.IsRunning, 12));
+            await Task.Delay(4000);
+            view.TypeForTest("echo RM-$((60+4))\r");
+            Check("works after the automatic reconnect", await WaitFor(() => view.VisibleText.Contains("RM-64"), 15));
+            view.TypeForTest("exit\r");
+            Check("session ended after exit", await WaitFor(() => !view.IsRunning, 10));
+        }
+        catch (Exception error) { lines.Add("FAIL exception " + error); }
+        finally
+        {
+            if (target != null) try { SshPasswords.Set(target, null); } catch (Exception) { }
+        }
         File.WriteAllLines(output, lines);
         Close();
     }
