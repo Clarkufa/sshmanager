@@ -80,9 +80,16 @@ namespace SshManager
         public bool IsEmpty => Drives.Length == 0 && !Printers && !Multimon && Gateway.Length == 0;
 
         /// <summary>A rooted Windows folder: "C:\..." with no ";" (the .rdp list separator).</summary>
-        public static bool IsLocalFolder(string path) => path.Length >= 2 && path.Length <= 260 && path[1] == ':' &&
-            char.IsLetter(path[0]) && path[0] < 128 && (path.Length == 2 || path[2] == '\\') && path.IndexOf(';') < 0 &&
-            path.IndexOfAny(Path.GetInvalidPathChars()) < 0;
+        /// <summary>A folder of this computer: «C:\Папка» on Windows, an absolute path such as /home/user on Linux and
+        /// macOS (Remote Manager 2.0 runs this code there too).</summary>
+        public static bool IsLocalFolder(string path)
+        {
+            if (path.IndexOf(';') >= 0 || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
+            if (Path.DirectorySeparatorChar == '/')
+                return path.Length >= 1 && path.Length <= 4096 && path[0] == '/' && !path.Any(char.IsControl);
+            return path.Length >= 2 && path.Length <= 260 && path[1] == ':' && char.IsLetter(path[0]) && path[0] < 128 &&
+                (path.Length == 2 || path[2] == '\\');
+        }
 
         /// <summary>The drive letters to redirect: the ActiveX client and mstsc share whole drives, not folders.</summary>
         public IEnumerable<char> DriveLetters => Drives.Select(path => char.ToUpperInvariant(path[0])).Distinct();

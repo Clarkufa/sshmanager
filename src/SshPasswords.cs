@@ -14,10 +14,11 @@ namespace SshManager
     internal sealed class PasswordTarget
     {
         private static readonly Regex HostPattern = new Regex(@"\A[A-Za-z0-9_.:-]+\z");
-        public readonly string Id, Host, User, Port;
+        public readonly string Id, Alias, Host, User, Port;
 
         private PasswordTarget(string alias, string host, string user, int port)
         {
+            Alias = alias;
             Host = host.ToLowerInvariant();
             User = user;
             Port = port.ToString(CultureInfo.InvariantCulture);
@@ -126,7 +127,11 @@ namespace SshManager
             if (password != null) Array.Clear(password, 0, password.Length);
         }
 
-        internal static string Name(PasswordTarget target) => "SSH Manager/" + target.Id;
+        /// <summary>The store name of an SSH password. Remote Manager 2.0 on macOS uses the 1.x Keychain account
+        /// («alias\nhost\nuser\nport») instead, so passwords saved by 1.x stay found.</summary>
+        internal static Func<PasswordTarget, string> TargetName = target => "SSH Manager/" + target.Id;
+
+        internal static string Name(PasswordTarget target) => TargetName(target);
     }
 
     /// <summary>Where passwords are kept. Names are the 1.x ones («SSH Manager/…»), so saved passwords stay found.</summary>
