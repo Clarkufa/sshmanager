@@ -745,6 +745,9 @@ public partial class MainWindow : Window
             {
                 await Backups.Export(this, catalog, archive, "Backup-Test-1", quiet: true);
                 Check("backup: archive written and protected", File.Exists(archive) && BackupArchive.IsProtected(archive));
+                var inside = BackupArchive.Read(archive, "Backup-Test-1");
+                Check("backup: ssh config is inside", inside.TryGetValue(BackupSnapshot.ConfigEntry, out var configBytes) && configBytes.Length > 0);
+                BackupSnapshot.ClearPasswords(inside);
                 new ServerDialog(this, catalog, catalog.Servers.First(item => item.Name == "web-prod-2")).DeleteForTest();
                 Reload();
                 bool restored = await Backups.Import(this, catalog, archive, "Backup-Test-1", confirmed: true);

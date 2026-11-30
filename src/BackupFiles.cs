@@ -76,6 +76,16 @@ namespace SshManager
         public static bool IsLocalFile(string path)
         {
             var root = Path.GetPathRoot(path);
+#if NET
+            // Remote Manager 2.0 on Linux and macOS: an absolute path that is no link (no drive letters there).
+            if (Path.DirectorySeparatorChar == '/')
+            {
+                if (root != "/") return false;
+                try { RequireRegularPath(path); }
+                catch (IOException) { return false; }
+                return File.Exists(path);
+            }
+#endif
             if (root == null || root.Length != 3 || root[1] != ':') return false;
             var drive = new DriveInfo(root);
             if (drive.DriveType == DriveType.Network) return false;
@@ -278,6 +288,14 @@ namespace SshManager
                 value = Path.Combine(userDirectory, value.Substring(2));
             if (value.IndexOf('%') >= 0 || value.Contains("${") || value.StartsWith("~", StringComparison.Ordinal)) return null;
             value = value.Replace(percent, "%");
+#if NET
+            // Remote Manager 2.0 on Linux and macOS: absolute paths are regular local paths there.
+            if (Path.DirectorySeparatorChar == '/' && value.StartsWith("/", StringComparison.Ordinal))
+            {
+                try { return Path.GetFullPath(value); }
+                catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException) { return null; }
+            }
+#endif
             if (value.StartsWith("\\", StringComparison.Ordinal) || value.StartsWith("/", StringComparison.Ordinal) ||
                 (value.Length > 1 && value[1] == ':' && (value.Length < 3 || (value[2] != '\\' && value[2] != '/')))) return null;
             try { return Path.GetFullPath(Path.Combine(baseDirectory, value)); }
@@ -295,6 +313,13 @@ namespace SshManager
             }
 
             var directory = split < 0 ? sshDirectory : Resolve(value.Substring(0, split + 1), sshDirectory);
+#if NET
+            if (Path.DirectorySeparatorChar == '/')
+            {
+                if (directory == null || Path.GetPathRoot(directory) != "/" || !Directory.Exists(directory)) return new string[0];
+            }
+            else
+#endif
             if (directory == null || Path.GetPathRoot(directory).Length != 3 ||
                 new DriveInfo(Path.GetPathRoot(directory)).DriveType == DriveType.Network || !Directory.Exists(directory)) return new string[0];
             BackupPaths.RequireRegularPath(directory);
