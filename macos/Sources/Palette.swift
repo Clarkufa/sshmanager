@@ -7,12 +7,12 @@ struct Palette {
 
     static let light = Palette(canvas: Color(hex: 0xF6F8FB), surface: Color(hex: 0xFFFFFF), ink: Color(hex: 0x102235),
                                muted: Color(hex: 0x485C6D), line: Color(hex: 0xDFE6EE), selection: Color(hex: 0xEAF2FA),
-                               mint: Color(hex: 0xE7F6F2), teal: Color(hex: 0x00645C), danger: Color(hex: 0xA42435),
-                               primary: Color(hex: 0x00645C), primaryHover: Color(hex: 0x00786B), disabled: Color(hex: 0x7E8F9E))
+                               mint: Color(hex: 0xE8F0FE), teal: Color(hex: 0x1F5BD8), danger: Color(hex: 0xA42435),
+                               primary: Color(hex: 0x1F5BD8), primaryHover: Color(hex: 0x2F6FEA), disabled: Color(hex: 0x7E8F9E))
     static let dark = Palette(canvas: Color(hex: 0x171F2B), surface: Color(hex: 0x202B3A), ink: Color(hex: 0xE9EFF8),
                               muted: Color(hex: 0xAABACF), line: Color(hex: 0x3B4C60), selection: Color(hex: 0x2A4359),
-                              mint: Color(hex: 0x21413E), teal: Color(hex: 0x85E1CC), danger: Color(hex: 0xFFA3AC),
-                              primary: Color(hex: 0x146859), primaryHover: Color(hex: 0x197565), disabled: Color(hex: 0x899BB0))
+                              mint: Color(hex: 0x1E3354), teal: Color(hex: 0x93B4FF), danger: Color(hex: 0xFFA3AC),
+                              primary: Color(hex: 0x2C5BC9), primaryHover: Color(hex: 0x3A69D6), disabled: Color(hex: 0x899BB0))
 
     static func of(_ scheme: ColorScheme) -> Palette { scheme == .dark ? dark : light }
 

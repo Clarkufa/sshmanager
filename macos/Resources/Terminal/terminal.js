@@ -5,7 +5,7 @@ const element = document.getElementById("terminal");
 const terminal = new Terminal({
     fontFamily: "ui-monospace, Menlo, monospace", fontSize: 13, cursorBlink: false,
     scrollback: 10000, minimumContrastRatio: 4.5,
-    theme: { background: "#111A27", foreground: "#E1E8F1", cursor: "#90E1C7", selectionBackground: "#2B4F62" }
+    theme: { background: "#111A27", foreground: "#E1E8F1", cursor: "#93B4FF", selectionBackground: "#2B4F62" }
 });
 const fit = new FitAddon.FitAddon();
 window.configureTerminal = (family, size, scrollback) => {

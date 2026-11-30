@@ -54,7 +54,7 @@ namespace SshManager
         public static readonly Color Background = Color.FromArgb(17, 26, 39);
         private static readonly Color Foreground = Color.FromArgb(225, 232, 241);
         private static readonly Color SelectedBackground = Color.FromArgb(43, 79, 98);
-        private static readonly Color CursorColor = Color.FromArgb(144, 225, 199);
+        private static readonly Color CursorColor = Color.FromArgb(147, 180, 255);
         private const int Inset = 10;
         private const int WmContextMenu = 0x007B;
 

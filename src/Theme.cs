@@ -16,9 +16,9 @@ namespace SshManager
     {
         private enum Tone { Canvas, Surface, Ink, Muted, Line, Selection, Mint, Teal, Danger, Primary, PrimaryHover, Disabled }
         private static readonly Color[] Light = Palette(0xf6f8fb, 0xffffff, 0x102235, 0x485c6d, 0xdfe6ee, 0xeaf2fa,
-            0xe7f6f2, 0x00645c, 0xa42435, 0x00645c, 0x00786b, 0x7e8f9e);
+            0xe8f0fe, 0x1f5bd8, 0xa42435, 0x1f5bd8, 0x2f6fea, 0x7e8f9e);
         private static readonly Color[] Dark = Palette(0x171f2b, 0x202b3a, 0xe9eff8, 0xaabacf, 0x3b4c60, 0x2a4359,
-            0x21413e, 0x85e1cc, 0xffa3ac, 0x146859, 0x197565, 0x899bb0);
+            0x1e3354, 0x93b4ff, 0xffa3ac, 0x2c5bc9, 0x3a69d6, 0x899bb0);
         public static bool IsDark { get; set; }
         public static Color Canvas => Get(Tone.Canvas);
         public static Color Surface => Get(Tone.Surface);

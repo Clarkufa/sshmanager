@@ -5,11 +5,11 @@ from gi.repository import Gdk, Gtk
 # Same tokens and values as src/Theme.cs.
 PALETTES = {
     False: dict(canvas="#F6F8FB", surface="#FFFFFF", ink="#102235", muted="#485C6D", line="#DFE6EE",
-                selection="#EAF2FA", mint="#E7F6F2", teal="#00645C", danger="#A42435", primary="#00645C",
-                primary_hover="#00786B", disabled="#7E8F9E"),
+                selection="#EAF2FA", mint="#E8F0FE", teal="#1F5BD8", danger="#A42435", primary="#1F5BD8",
+                primary_hover="#2F6FEA", disabled="#7E8F9E"),
     True: dict(canvas="#171F2B", surface="#202B3A", ink="#E9EFF8", muted="#AABACF", line="#3B4C60",
-               selection="#2A4359", mint="#21413E", teal="#85E1CC", danger="#FFA3AC", primary="#146859",
-               primary_hover="#197565", disabled="#899BB0"),
+               selection="#2A4359", mint="#1E3354", teal="#93B4FF", danger="#FFA3AC", primary="#2C5BC9",
+               primary_hover="#3A69D6", disabled="#899BB0"),
 }
 
 # Tab colour marks in the Windows order (src/TabColor.cs). Stored as the hex value.
@@ -18,7 +18,7 @@ TAB_COLORS = (
     ("Красная", "#C52E49"), ("Фиолетовая", "#7E4CC8"), ("Серая", "#64748B"),
 )
 
-TERMINAL = dict(background="#111A27", foreground="#E1E8F1", selection="#2B4F62", cursor="#90E1C7",
+TERMINAL = dict(background="#111A27", foreground="#E1E8F1", selection="#2B4F62", cursor="#93B4FF",
                 empty="#DCDCDC")
 
 ICONS = dict(plus="list-add-symbolic", refresh="view-refresh-symbolic", edit="document-edit-symbolic",
