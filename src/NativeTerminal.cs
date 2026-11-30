@@ -395,9 +395,20 @@ namespace SshManager
         {
             base.OnMouseWheel(args);
             if (session == null) return;
-            if (IsRemoteMouse) ReportMouse(args.Location, args.Delta > 0 ? 64 : 65, false);
-            else ScrollHistory(args.Delta == 0 ? 0 : Math.Sign(args.Delta) * Math.Max(3, Math.Abs(args.Delta) / 40));
+            if (IsRemoteMouse) { ReportMouse(args.Location, args.Delta > 0 ? 64 : 65, false); return; }
+            // Touchpads and smooth wheels send many small deltas: add them up and scroll by the system setting
+            // (lines per notch of 120), instead of at least three lines for every event.
+            wheelRemainder += args.Delta;
+            int perNotch = SystemInformation.MouseWheelScrollLines;
+            if (perNotch <= 0) perNotch = 3; // «one screen at a time» or unset
+            int lines = wheelRemainder * perNotch / 120;
+            if (lines == 0) return;
+            wheelRemainder -= lines * 120 / perNotch;
+            ScrollHistory(lines);
+            Update();
         }
+
+        private int wheelRemainder;
 
         private void ReportMouse(Point point, int button, bool release)
         {

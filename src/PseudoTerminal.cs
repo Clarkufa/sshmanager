@@ -99,6 +99,10 @@ namespace SshManager
 
         public bool TryRead(out byte[] bytes) { return output.TryTake(out bytes); }
 
+        /// <summary>Raised on the reader thread when output arrives or ends, so the screen updates without waiting
+        /// for the next timer tick (typed characters echo at once).</summary>
+        public event Action OutputAvailable;
+
         public bool TryGetExitCode(out uint code)
         {
             if (exited && output.IsCompleted) { code = exitCode; return true; }
@@ -119,11 +123,16 @@ namespace SshManager
                         var bytes = new byte[length];
                         Buffer.BlockCopy(buffer, 0, bytes, 0, length);
                         output.Add(bytes, closing.Token);
+                        OutputAvailable?.Invoke();
                     }
                 }
                 catch (IOException) { /* The pseudoconsole closed the pipe. */ }
                 catch (OperationCanceledException) { }
-                finally { output.CompleteAdding(); }
+                finally
+                {
+                    output.CompleteAdding();
+                    OutputAvailable?.Invoke();
+                }
             }
         }
 

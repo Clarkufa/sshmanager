@@ -603,6 +603,7 @@ namespace SshManager
             try { opened = new TerminalSession(target, child, number, size); }
             catch { child.Dispose(); throw; }
             sessions.Add(opened);
+            child.OutputAvailable += RequestPump;
             Activate(opened, true);
             timer.Start();
             Changed?.Invoke();
@@ -788,6 +789,30 @@ namespace SshManager
             { Theme.ShowError(this, error); }
         }
 
+        private int pumpQueued, lastQuickPump;
+
+        /// <summary>From a reader thread: pump and paint on the UI thread now instead of on the next 33 ms tick, so
+        /// typed characters echo at once. At most one quick pump per 10 ms; heavy output is left to the timer, so
+        /// posted pumps never starve painting.</summary>
+        private void RequestPump()
+        {
+            if (unchecked(Environment.TickCount - lastQuickPump) < 10) return;
+            if (System.Threading.Interlocked.Exchange(ref pumpQueued, 1) != 0) return;
+            try
+            {
+                if (IsHandleCreated && !IsDisposed)
+                    BeginInvoke(new Action(() =>
+                    {
+                        lastQuickPump = Environment.TickCount;
+                        pumpQueued = 0;
+                        PumpOutput();
+                        terminal.Update();
+                    }));
+                else pumpQueued = 0;
+            }
+            catch (InvalidOperationException) { pumpQueued = 0; }
+        }
+
         private void PumpOutput()
         {
             bool exited = false;
@@ -915,6 +940,7 @@ namespace SshManager
                 try { fresh = new TerminalSession(old.Target, child, old.Number, size) { Name = old.Name, LastUsed = old.LastUsed }; }
                 catch { child.Dispose(); throw; }
                 fresh.Attempts = automatic ? old.Attempts : 0;
+                child.OutputAvailable += RequestPump;
                 sessions[sessions.IndexOf(old)] = fresh;
                 if (old == active)
                 {
