@@ -7,29 +7,45 @@ using RemoteManager.Terminal;
 
 namespace RemoteManager.Ui;
 
-/// <summary>An open connection: its server and the terminal it runs in.</summary>
+/// <summary>What a panel shows for a session: a terminal, files or a remote desktop.</summary>
+internal interface ISessionView
+{
+    bool IsRunning { get; }
+    /// <summary>Null while running; 0 a normal end; 255 or −1 a lost connection; anything else an error.</summary>
+    int? ExitCode { get; }
+    DateTime StartedAt { get; }
+    event Action Exited;
+    void Stop();
+}
+
+/// <summary>An open connection: its server and what it shows (terminal by default).</summary>
 internal sealed class Session
 {
     public readonly ServerItem Server;
     public readonly string Title;
-    public readonly TerminalView View = new();
+    public readonly ISessionView Body;
+    /// <summary>The terminal of an SSH session; null for files and desktops.</summary>
+    public TerminalView View => Body as TerminalView;
+    public Control Content => (Control)Body;
+    /// <summary>The badge in «Сеансы» and the palette.</summary>
+    public string Badge => Body is FilesView ? "SFTP" : Server.KindLabel;
 
-    public Session(ServerItem server, string title) { Server = server; Title = title; }
+    public Session(ServerItem server, string title, ISessionView body = null) { Server = server; Title = title; Body = body ?? new TerminalView(); }
 
     /// <summary>Starts the program again in the same terminal (set by the main window).</summary>
     public Action Reconnect;
     /// <summary>When an automatic reconnect is due (after a lost connection, if enabled in the settings).</summary>
     public DateTime? ReconnectAt;
 
-    public bool Running => View.IsRunning;
+    public bool Running => Body.IsRunning;
     /// <summary>ssh exits with 255 when the connection failed or dropped (Windows OpenSSH: −1).</summary>
-    public bool Lost => !Running && View.ExitCode is 255 or -1;
-    public bool Failed => !Running && View.ExitCode is int code && code != 0;
+    public bool Lost => !Running && Body.ExitCode is 255 or -1;
+    public bool Failed => !Running && Body.ExitCode is int code && code != 0 && code != 255 && code != -1;
 
     public string State => Running ? "подключён"
         : ReconnectAt is DateTime at ? "переподключение через " + Math.Max(1, (int)Math.Ceiling((at - DateTime.UtcNow).TotalSeconds)) + " с"
         : Lost ? "связь потеряна"
-        : Failed ? "ошибка, код " + View.ExitCode
+        : Failed ? "ошибка, код " + Body.ExitCode
         : "завершён";
 
     public IBrush StateBrush => Running ? UiKit.Online : Lost || Failed ? UiKit.Offline : UiKit.Unknown;
@@ -72,7 +88,7 @@ internal sealed class SessionsColumn : Border
             list.Children.Add(UiKit.Text("Открытых сеансов нет. Дважды щёлкните сервер слева.", 13, color: "Muted").With(text => { text.TextWrapping = TextWrapping.Wrap; text.Margin = new Thickness(8, 4); }));
         foreach (var session in sessions)
         {
-            var badge = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Child = UiKit.Text(session.Server.KindLabel, 11, FontWeight.Bold, "Muted").With(text => text.HorizontalAlignment = HorizontalAlignment.Center) }
+            var badge = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Child = UiKit.Text(session.Badge, session.Badge.Length > 3 ? 9 : 11, FontWeight.Bold, "Muted").With(text => text.HorizontalAlignment = HorizontalAlignment.Center) }
                 .Res(Border.BackgroundProperty, "Chip");
             var state = new TextBlock { Text = session.State, FontSize = 12, Foreground = session.StateBrush };
             var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { UiKit.Text(session.Title, 14, FontWeight.Medium), state } };
@@ -104,7 +120,10 @@ internal sealed class WorkspacePanel : Border
     public event Action<WorkspacePanel> Activated, Split, Closed;
     /// <summary>«Команды» pressed: the window shows the saved commands under this button.</summary>
     public event Action<WorkspacePanel, Control> Commands;
+    /// <summary>«Файлы» pressed in an SSH terminal panel.</summary>
+    public event Action<Session> Files;
     private readonly Button commands = new() { Content = "Команды", Classes = { "outline" }, Height = 26, FontSize = 12 };
+    private readonly Button files = new() { Content = "Файлы", Classes = { "outline" }, Height = 26, FontSize = 12 };
     /// <summary>«Закрыть сеанс» (or «Отмена» while an automatic reconnect counts down).</summary>
     public event Action<Session> CloseSession;
 
@@ -123,26 +142,39 @@ internal sealed class WorkspacePanel : Border
         close.Click += (_, _) => Closed?.Invoke(this);
         commands.Click += (_, _) => Commands?.Invoke(this, commands);
         ToolTip.SetTip(commands, "Сохранённые команды");
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"), ColumnSpacing = 10, Height = 40, Margin = new Thickness(12, 0, 8, 0) };
+        files.Click += (_, _) => { if (Session != null) Files?.Invoke(Session); };
+        ToolTip.SetTip(files, "Файлы этого сервера в соседней панели");
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto,Auto"), ColumnSpacing = 10, Height = 40, Margin = new Thickness(12, 0, 8, 0) };
         head.Children.Add(dot);
         Grid.SetColumn(name, 1);
         head.Children.Add(name);
         Grid.SetColumn(address, 2);
         head.Children.Add(address);
-        Grid.SetColumn(commands, 3);
+        Grid.SetColumn(files, 3);
+        head.Children.Add(files);
+        Grid.SetColumn(commands, 4);
         head.Children.Add(commands);
-        Grid.SetColumn(split, 4);
+        Grid.SetColumn(split, 5);
         head.Children.Add(split);
-        Grid.SetColumn(close, 5);
+        Grid.SetColumn(close, 6);
         head.Children.Add(close);
         var header = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Child = head }.Res(Border.BorderBrushProperty, "Line");
 
         // The bar over the bottom of a finished session: what happened and what to do (the last output stays visible).
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { dismiss, again } };
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16 };
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 16, RowSpacing = 12 };
+        bannerText.TextWrapping = TextWrapping.Wrap;
         bar.Children.Add(new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { bannerTitle, bannerText } });
         Grid.SetColumn(actions, 1);
         bar.Children.Add(actions);
+        // A narrow panel puts the buttons under the text.
+        bar.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 520;
+            Grid.SetColumn(actions, narrow ? 0 : 1);
+            Grid.SetRow(actions, narrow ? 1 : 0);
+            actions.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        };
         banner = new Border
         {
             CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(16, 12), Margin = new Thickness(16),
@@ -169,7 +201,7 @@ internal sealed class WorkspacePanel : Border
 
     public void Show(Session session)
     {
-        if (Session != null && ReferenceEquals(body.Content, Session.View)) body.Content = null;
+        if (Session != null && ReferenceEquals(body.Content, Session.Content)) body.Content = null;
         Session = session;
         if (session == null)
         {
@@ -178,14 +210,16 @@ internal sealed class WorkspacePanel : Border
             dot.Background = UiKit.Unknown;
             banner.IsVisible = false;
             commands.IsVisible = false;
+            files.IsVisible = false;
             body.Content = UiKit.Text("Дважды щёлкните сервер слева или выберите открытый сеанс.", 14, color: "Muted").With(text => { text.HorizontalAlignment = HorizontalAlignment.Center; });
             return;
         }
         name.Text = session.Title;
         address.Text = session.Server.KindLabel + " · " + session.Server.Address;
-        if (session.View.Parent is ContentControl previous) previous.Content = null;
-        body.Content = session.View;
-        commands.IsVisible = session.Server.Kind == ServerKind.Ssh;
+        if (session.Content.Parent is ContentControl previous) previous.Content = null;
+        body.Content = session.Content;
+        commands.IsVisible = session.View != null && session.Server.Kind == ServerKind.Ssh;
+        files.IsVisible = commands.IsVisible && session.Server.Ssh != null;
         UpdateState();
     }
 
@@ -197,7 +231,7 @@ internal sealed class WorkspacePanel : Border
         dot.Background = session.StateBrush;
         banner.IsVisible = !session.Running;
         if (session.Running) return;
-        int? code = session.View.ExitCode;
+        int? code = session.Body.ExitCode;
         if (session.ReconnectAt != null)
         {
             bannerTitle.Text = "Связь потеряна";

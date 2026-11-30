@@ -22,6 +22,7 @@
     <Compile Include="..\..\src\SshPasswords.cs" Link="Shared\SshPasswords.cs" />
     <Compile Include="..\..\src\SftpClient.cs" Link="Shared\SftpClient.cs" />
     <Compile Include="..\..\src\SftpTransfers.cs" Link="Shared\SftpTransfers.cs" />
+    <Compile Include="..\..\src\RemoteEdits.cs" Link="Shared\RemoteEdits.cs" />
     <Compile Include="..\..\src\SshConfig.cs" Link="Shared\SshConfig.cs" />
     <Compile Include="..\..\src\TightVncFiles.cs" Link="Shared\TightVncFiles.cs" />
     <Compile Include="..\..\src\VncClipboard.cs" Link="Shared\VncClipboard.cs" />

@@ -54,7 +54,7 @@ public partial class MainWindow : Window
 
         servers.Open += item => OpenServer(item);
         start.Connect += item => OpenServer(item);
-        start.Files += item => StatusLeft.Text = "Файлы откроются в 2.0 на следующем этапе: " + item.Name;
+        start.Files += item => OpenFiles(item);
         start.AddServer += () => EditServer(null);
         start.Edit += item => EditServer(item);
         sessionsColumn.Show += ShowSession;
@@ -82,7 +82,7 @@ public partial class MainWindow : Window
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var statusLine = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => UpdateStatus());
         statusLine.Start();
-        Closed += (_, _) => { foreach (var session in sessions) session.View.Stop(); };
+        Closed += (_, _) => { foreach (var session in sessions) session.Body.Stop(); };
 
         // Posted: closing the window inside Opened, before the app lifetime has started, throws.
         if (Option(args, "--save-test") is { } saveReport) Opened += (_, _) => Dispatcher.UIThread.Post(() => SaveTest(saveReport), DispatcherPriority.Background);
@@ -138,6 +138,7 @@ public partial class MainWindow : Window
 
     private void SetTheme(bool dark)
     {
+        SshAskPass.Dark = dark;
         RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         ThemeButton.Content = dark ? "Светлая тема" : "Тёмная тема";
     }
@@ -217,6 +218,8 @@ public partial class MainWindow : Window
         if (panels.Count > 0) Action("Закрыть панель", "Активная панель", "", () => ClosePanel(active));
         if (active?.Session is Session shown)
         {
+            if (shown.View != null && shown.Server.Ssh != null)
+                Action("Файлы «" + shown.Server.Name + "»", "Файлы сервера в соседней панели", "", () => OpenFiles(shown.Server, newPanel: true));
             Action("Закрыть сеанс «" + shown.Title + "»", "Завершить подключение", "", () => CloseSession(shown));
             if (!shown.Running && shown.Reconnect != null) Action("Переподключить «" + shown.Title + "»", "Запустить подключение снова", "", shown.Reconnect);
         }
@@ -233,11 +236,11 @@ public partial class MainWindow : Window
     /// <summary>To the session of the active panel, or to every running SSH session when «Во все открытые сеансы» is on.</summary>
     private void SendSnippet(Snippet snippet)
     {
-        var targets = broadcast ? sessions.Where(session => session.Running && session.Server.Kind == ServerKind.Ssh).ToList()
-            : active?.Session is { Running: true } current ? new List<Session> { current } : new List<Session>();
+        var targets = broadcast ? sessions.Where(session => session.Running && session.View != null && session.Server.Kind == ServerKind.Ssh).ToList()
+            : active?.Session is { Running: true, View: not null } current ? new List<Session> { current } : new List<Session>();
         if (targets.Count == 0) { StatusLeft.Text = "Нет открытого SSH-сеанса для команды «" + snippet.Name + "»."; return; }
         foreach (var target in targets) target.View.SendCommand(snippet.Command);
-        active?.Session?.View.Focus();
+        active?.Session?.Content.Focus();
     }
 
     private async void AddSnippet()
@@ -335,7 +338,7 @@ public partial class MainWindow : Window
             var target = item.Ssh == null ? null : PasswordTarget.From(item.Ssh);
             if (target != null && SshPasswords.Exists(target))
             {
-                askpass = new SshAskPass(target);
+                askpass = new SshAskPass(target) { InTerminal = true };
                 environment = new Dictionary<string, string>();
                 askpass.SetEnvironment((name, value) => environment[name] = value);
             }
@@ -363,10 +366,26 @@ public partial class MainWindow : Window
 
     /// <summary>A lost connection reconnects by itself in 5 s when the setting is on and the session had been up for a while
     /// (a server refusing at once would otherwise loop).</summary>
+    /// <summary>«Файлы» of an SSH server as a session of its own (in a second panel when asked).</summary>
+    private FilesView OpenFiles(ServerItem item, bool newPanel = false)
+    {
+        if (item.Kind != ServerKind.Ssh || item.Ssh == null) { StatusLeft.Text = "Файлы доступны для SSH-серверов."; return null; }
+        var files = new FilesView(item, customSsh ? catalog.ConfigPath : null);
+        var opened = new Session(item, item.Name + " · файлы", files);
+        opened.Reconnect = () => { opened.ReconnectAt = null; files.Connect(); SessionChanged(opened); };
+        files.Exited += () => SessionEnded(opened);
+        files.Connected += () => SessionChanged(opened);
+        files.Connect();
+        sessions.Add(opened);
+        if (newPanel) NewPanel();
+        ShowSession(opened);
+        return files;
+    }
+
     private void SessionEnded(Session session)
     {
         if (catalog.Groups.Preferences.AutoReconnect && session.Lost && session.Reconnect != null &&
-            DateTime.UtcNow - session.View.StartedAt > TimeSpan.FromSeconds(10))
+            DateTime.UtcNow - session.Body.StartedAt > TimeSpan.FromSeconds(10))
             session.ReconnectAt = DateTime.UtcNow.AddSeconds(5);
         SessionChanged(session);
     }
@@ -380,7 +399,7 @@ public partial class MainWindow : Window
     private void CloseSession(Session session)
     {
         session.ReconnectAt = null;
-        session.View.Stop();
+        session.Body.Stop();
         sessions.Remove(session);
         foreach (var panel in panels) if (ReferenceEquals(panel.Session, session)) panel.Show(null);
         RefreshSessions();
@@ -392,7 +411,7 @@ public partial class MainWindow : Window
         active.Show(session);
         ShowWorkspace();
         RefreshSessions();
-        session.View.Focus();
+        session.Content.Focus();
     }
 
     private WorkspacePanel AddPanel()
@@ -402,6 +421,7 @@ public partial class MainWindow : Window
         panel.Split += _ => { if (panels.Count < 2) Activate(AddPanel()); ShowWorkspace(); };
         panel.Closed += ClosePanel;
         panel.CloseSession += CloseSession;
+        panel.Files += session => OpenFiles(session.Server, newPanel: true);
         panel.Commands += (owner, anchor) => { Activate(owner); CommandsMenu().ShowAt(anchor); };
         panels.Add(panel);
         Activate(panel);
@@ -561,6 +581,7 @@ public partial class MainWindow : Window
             Check("works after the automatic reconnect", await WaitFor(() => view.VisibleText.Contains("RM-64"), 15));
             view.TypeForTest("exit\r");
             Check("session ended after exit", await WaitFor(() => !view.IsRunning, 10));
+            await FilesLiveTest(item, Check, WaitFor);
         }
         catch (Exception error) { lines.Add("FAIL exception " + error); }
         finally
@@ -569,6 +590,51 @@ public partial class MainWindow : Window
         }
         File.WriteAllLines(output, lines);
         Close();
+    }
+
+    /// <summary>Files against the same bench: folder, upload (Cyrillic name), rename, download, edit and save back, delete.</summary>
+    private async Task FilesLiveTest(ServerItem item, Action<string, bool> Check, Func<Func<bool>, int, Task<bool>> WaitFor)
+    {
+        var files = OpenFiles(item, newPanel: true);
+        Check("files: connected over SFTP", await WaitFor(() => files.StatusText.StartsWith("Подключено"), 25));
+        string home = files.RemoteDirectory, work = Path.Combine(Path.GetTempPath(), "rm-files-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(work, "down"));
+        const string name = "Отчёт тест.txt";
+        File.WriteAllText(Path.Combine(work, name), "привет 2.0");
+        string folder = "rm-test-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            await files.NewFolder(folder);
+            Check("files: folder created", files.RemoteNames.Contains(folder));
+            await files.LoadRemote(SftpClient.Join(home, folder));
+            await files.Upload(new[] { Path.Combine(work, name) });
+            Check("files: uploaded a Cyrillic name", files.RemoteNames.Contains(name));
+            await files.Rename(files.FindRemote(name), "renamed.txt");
+            Check("files: renamed", files.RemoteNames.SequenceEqual(new[] { "renamed.txt" }));
+            files.LoadLocal(Path.Combine(work, "down"));
+            files.SelectRemote("renamed.txt");
+            await files.Download();
+            Check("files: downloaded with the same content", File.ReadAllText(Path.Combine(work, "down", "renamed.txt")) == "привет 2.0");
+
+            var entry = files.FindRemote("renamed.txt");
+            await files.OpenRemote(entry, choose: false, launch: false);
+            string copy = files.EditCopy(entry.Path);
+            Check("files: opened into a local copy", copy != null && File.Exists(copy));
+            await Task.Delay(1200);
+            File.WriteAllText(copy, "изменено в 2.0");
+            Check("files: saved change went back to the server", await WaitFor(() => files.StatusText.StartsWith("Сохранено на сервере"), 15));
+            File.Delete(Path.Combine(work, "down", "renamed.txt"));
+            files.SelectRemote("renamed.txt");
+            await files.Download();
+            Check("files: server has the edited text", File.ReadAllText(Path.Combine(work, "down", "renamed.txt")) == "изменено в 2.0");
+            Screenshot(Path.Combine(Path.GetTempPath(), "rm-live-files.png"));
+
+            await files.LoadRemote(home);
+            files.SelectRemote(folder);
+            await files.Delete(confirmed: true);
+            Check("files: folder deleted with its contents", !files.RemoteNames.Contains(folder));
+        }
+        finally { try { Directory.Delete(work, true); } catch (IOException) { } }
     }
 
     // --- `--echo-test REPORT`: a local shell, 20 keystrokes, key-to-screen times and a screenshot ---------

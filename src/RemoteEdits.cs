@@ -45,15 +45,29 @@ namespace SshManager
     {
         internal static readonly TimeSpan Settle = TimeSpan.FromSeconds(1);
         private readonly List<RemoteEdit> items = new List<RemoteEdit>();
+#if NET
+        // Remote Manager 2.0: a thread timer that hands each check to the UI thread it was created on.
+        private readonly System.Threading.Timer timer;
+        private readonly System.Threading.SynchronizationContext context = System.Threading.SynchronizationContext.Current;
+#else
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
+#endif
         public Func<RemoteEdit, bool> Upload;
 
         public static string Root => Path.Combine(Path.GetTempPath(), "SSH Manager", "Открытые");
 
         public RemoteEdits()
         {
+#if NET
+            timer = new System.Threading.Timer(_ =>
+            {
+                if (context == null) Check(DateTime.UtcNow);
+                else context.Post(__ => Check(DateTime.UtcNow), null);
+            }, null, 1000, 1000);
+#else
             timer.Tick += (sender, args) => Check(DateTime.UtcNow);
             timer.Start();
+#endif
         }
 
         public IEnumerable<RemoteEdit> Pending => items.Where(item => item.Pending);

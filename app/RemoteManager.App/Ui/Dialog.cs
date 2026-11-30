@@ -78,17 +78,24 @@ internal abstract class Dialog : Window
     protected void SetBody(Control content) => body.Content = content;
 
     /// <summary>Cancel and the main button on the right; optional extra buttons (such as «Удалить») on the left.</summary>
-    protected void SetButtons(string save, params Button[] extra)
+    protected void SetButtons(string save, params Button[] extra) => SetButtons(save, extra, false);
+
+    /// <summary>With <paramref name="right"/>: no «Отмена»; the extra buttons stand left of the main one (questions).</summary>
+    protected void SetButtons(string save, Button[] extra, bool right)
     {
         var cancel = new Button { Content = "Отмена", Classes = { "outline" }, Height = 34, Padding = new Thickness(14, 0) };
         cancel.Click += (_, _) => Close();
         var main = new Button { Content = save, Classes = { "primary" } };
         main.Click += (_, _) => Submit();
-        right.Children.Clear();
-        right.Children.Add(cancel);
-        right.Children.Add(main);
+        this.right.Children.Clear();
         left.Children.Clear();
-        foreach (var button in extra) left.Children.Add(button);
+        if (right) foreach (var button in extra) this.right.Children.Add(button);
+        else
+        {
+            this.right.Children.Add(cancel);
+            foreach (var button in extra) left.Children.Add(button);
+        }
+        this.right.Children.Add(main);
     }
 
     /// <summary>Saves; an expected failure (bad input, unreadable file) stays in the window as text.</summary>

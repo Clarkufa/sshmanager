@@ -21,6 +21,21 @@ namespace SshManager
         private const string SessionVariable = "SSH_MANAGER_ASKPASS_SESSION";
         private const string AccountVariable = "SSH_MANAGER_ASKPASS_ACCOUNT";
         private const string PipePrefix = "rm-askpass-";
+        private const string TerminalVariable = "SSH_MANAGER_ASKPASS_TTY";
+        private const string DarkVariable = "SSH_MANAGER_ASKPASS_DARK";
+
+        /// <summary>What the askpass window shows: a hidden answer, a yes/no question, or a notice.</summary>
+        public enum PromptKind { Secret, Question, Notice }
+
+        /// <summary>Questions of ssh started without a terminal (files, VNC tunnel): a small window of the app
+        /// (set by Program). Returns null when cancelled.</summary>
+        public static Func<string, PromptKind, bool, string> Window;
+
+        /// <summary>The main window's theme, passed on to the askpass window.</summary>
+        public static bool Dark;
+
+        /// <summary>True for ssh in a session terminal: its questions are asked in that terminal.</summary>
+        public bool InTerminal { get; set; }
 
         /// <summary>The askpass program: this application (Program.Main hands askpass runs to <see cref="TryRun"/>).</summary>
         public static string Executable = Environment.ProcessPath;
@@ -43,6 +58,8 @@ namespace SshManager
             set("SSH_ASKPASS_REQUIRE", "force");
             set(SessionVariable, session);
             set(AccountVariable, target?.Account ?? "");
+            set(TerminalVariable, InTerminal ? "1" : "0");
+            set(DarkVariable, Dark ? "1" : "0");
         }
 
         public void Listen(int sshProcessId)
@@ -108,15 +125,19 @@ namespace SshManager
                 return true;
             }
 
+            bool terminal = Environment.GetEnvironmentVariable(TerminalVariable) == "1";
+            bool dark = Environment.GetEnvironmentVariable(DarkVariable) == "1";
+            bool question = shown.EndsWith("?", StringComparison.Ordinal) || shown.Contains("(yes/no", StringComparison.Ordinal);
             // SSH_ASKPASS_PROMPT=none: a notice (touch the security key), nothing to answer.
             if (Environment.GetEnvironmentVariable("SSH_ASKPASS_PROMPT") == "none")
             {
-                TerminalPrompt.Show(prompt);
+                if (terminal) TerminalPrompt.Show(prompt);
+                else Window?.Invoke(prompt, PromptKind.Notice, dark);
                 code = 0;
                 return true;
             }
-            bool question = shown.EndsWith("?", StringComparison.Ordinal) || shown.Contains("(yes/no", StringComparison.Ordinal);
-            var answer = TerminalPrompt.Ask(prompt, echo: question);
+            var answer = terminal ? TerminalPrompt.Ask(prompt, echo: question)
+                : Window?.Invoke(prompt, question ? PromptKind.Question : PromptKind.Secret, dark);
             code = answer == null ? 1 : Reply(answer);
             return true;
         }

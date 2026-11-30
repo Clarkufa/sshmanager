@@ -19,7 +19,7 @@ namespace RemoteManager.Terminal;
 /// scrolling, text input with Cyrillic and composition, selection and the clipboard. Logic follows
 /// src/NativeTerminal.cs of 1.x; colours are docs/ui-spec.md §2.0.1 «terminal».
 /// </summary>
-public sealed class TerminalView : Control
+public sealed class TerminalView : Control, RemoteManager.Ui.ISessionView
 {
     private static readonly Color Background = Color.Parse("#0F141C");
     private static readonly Color Foreground = Color.Parse("#D8DEE8");
