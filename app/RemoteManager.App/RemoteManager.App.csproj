@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <AssemblyName>RemoteManager</AssemblyName>
+    <ApplicationIcon>..\..\assets\SshManager.ico</ApplicationIcon>
     <RootNamespace>RemoteManager</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -37,4 +38,7 @@
   <Target Name="PublishPtyHelper" AfterTargets="Publish" Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
     <Exec Command="cc -O2 -Wall -o &quot;$(PublishDir)rm-pty-helper&quot; &quot;$(MSBuildProjectDirectory)/../native/pty-helper.c&quot;" />
   </Target>
+  <ItemGroup>
+    <AvaloniaResource Include="..\..\assets\AppMark.png" Link="Assets\AppMark.png" />
+  </ItemGroup>
 </Project>

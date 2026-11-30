@@ -25,6 +25,7 @@
     <Compile Include="..\..\src\RemoteEdits.cs" Link="Shared\RemoteEdits.cs" />
     <Compile Include="..\..\src\VncClient.cs" Link="Shared\VncClient.cs" />
     <Compile Include="..\..\src\RdpWorker.cs" Link="Shared\RdpWorker.cs" />
+    <Compile Include="..\..\src\Extras.cs" Link="Shared\Extras.cs" />
     <Compile Include="..\..\src\SshConfig.cs" Link="Shared\SshConfig.cs" />
     <Compile Include="..\..\src\TightVncFiles.cs" Link="Shared\TightVncFiles.cs" />
     <Compile Include="..\..\src\VncClipboard.cs" Link="Shared\VncClipboard.cs" />

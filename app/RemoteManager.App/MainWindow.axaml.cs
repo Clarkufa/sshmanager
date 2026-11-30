@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using RemoteManager.Catalog;
+using RemoteManager.Files;
 using RemoteManager.Ui;
 using SshManager;
 
@@ -53,6 +54,7 @@ public partial class MainWindow : Window
         start = new StartPage(catalog);
 
         servers.Open += item => OpenServer(item);
+        servers.MenuRequested += anchor => DataMenu().ShowAt(anchor);
         start.Connect += item => OpenServer(item);
         start.Files += item => OpenFiles(item);
         start.AddServer += () => EditServer(null);
@@ -118,6 +120,13 @@ public partial class MainWindow : Window
                         "settings" => new SettingsDialog(this, catalog, ActualThemeVariant == ThemeVariant.Dark),
                         "edit" => new ServerDialog(this, catalog, catalog.Servers.First(item => item.Kind == ServerKind.Ssh)),
                         "rdp" => new ServerDialog(this, catalog, kind: ServerKind.Rdp),
+                        "import" => new ImportDialog(this, catalog).With(dialog => dialog.ShowFound(new List<FoundConnection>
+                        {
+                            new(false, "web-prod", "10.0.4.21", 22, "deploy", "", "PuTTY"),
+                            new(true, "office-pc", "10.1.2.3", 3389, "ivan", "", "mRemoteNG"),
+                            new(false, "build-server", "build.example.com", 5901, "", "", "MobaXterm", vnc: true),
+                        })),
+                        "hosts" => new KnownHostsDialog(this, catalog.SshDirectory),
                         _ => new ServerDialog(this, catalog),
                     };
                     dialog.Show(this);
@@ -130,8 +139,97 @@ public partial class MainWindow : Window
                 Screenshot(this, shot);
                 Close();
             };
+        bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test");
+        if (!testRun) SetUpTray();
+        UpdateButton.Click += async (_, _) => { if (update != null) await Launcher.LaunchUriAsync(new Uri(update.Url)); };
+        if (!testRun && !args.Contains("--no-status") && catalog.Groups.Preferences.CheckUpdates) Opened += async (_, _) => await CheckUpdates();
         UpdateStatus();
     }
+
+    // --- tray: «Закрыть» hides the window when the setting says so (as in 1.x) -------------------------------
+
+    private bool quitting;
+
+    private void SetUpTray()
+    {
+        try
+        {
+            var icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://RemoteManager/Assets/AppMark.png")));
+            Icon = icon;
+            var open = new NativeMenuItem("Открыть Remote Manager");
+            open.Click += (_, _) => ShowFromTray();
+            var exit = new NativeMenuItem("Выход");
+            exit.Click += (_, _) => { quitting = true; Close(); };
+            var tray = new TrayIcon { Icon = icon, ToolTipText = "Remote Manager", Menu = new NativeMenu { Items = { open, new NativeMenuItemSeparator(), exit } } };
+            tray.Clicked += (_, _) => ShowFromTray();
+            TrayIcon.SetIcons(Application.Current!, new TrayIcons { tray });
+            Closing += (_, e) =>
+            {
+                if (quitting || !catalog.Groups.Preferences.CloseToTray) return;
+                e.Cancel = true;
+                Hide();
+            };
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or PlatformNotSupportedException) { /* no tray here */ }
+    }
+
+    private void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    // --- updates of 2.x -----------------------------------------------------------------------------------
+
+    private AppUpdates.Release update;
+
+    private async Task CheckUpdates()
+    {
+        try
+        {
+            update = await AppUpdates.CheckAsync(AppVersion, CancellationToken.None);
+            UpdateButton.IsVisible = update != null;
+            if (update != null) UpdateButton.Content = "Доступна " + update.Version;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException) { }
+    }
+
+    // --- «⋯» of «Серверы»: import, backups, known hosts ---------------------------------------------------
+
+    private MenuFlyout DataMenu()
+    {
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        void Add(string text, Action run) { var item = new MenuItem { Header = text }; item.Click += (_, _) => run(); menu.Items.Add(item); }
+        Add("Добавить сервер…", () => EditServer(null));
+        Add("Импорт из других программ…", ImportOther);
+        menu.Items.Add(new Separator());
+        Add("Экспорт резервной копии…", () => RunBackup(() => Backups.Export(this, catalog)));
+        Add("Импорт резервной копии…", () => RunBackup(async () => { if (await Backups.Import(this, catalog)) Reload(); }));
+        menu.Items.Add(new Separator());
+        Add("Известные хосты…", ShowKnownHosts);
+        return menu;
+    }
+
+    private async void RunBackup(Func<Task> work)
+    {
+        try { await work(); }
+        catch (Exception error) when (Backups.IsBackupError(error))
+        {
+            await AskDialog.Show(this, "Резервная копия", error.Message, "Закрыть");
+        }
+    }
+
+    private async void ImportOther()
+    {
+        var dialog = new ImportDialog(this, catalog);
+        await dialog.ShowDialog(this);
+        if (!dialog.Saved) return;
+        Reload();
+        await AskDialog.Show(this, "Импорт из других программ", dialog.Report, "Готово");
+    }
+
+    private async void ShowKnownHosts() => await new KnownHostsDialog(this, catalog.SshDirectory).ShowDialog(this);
 
     private static string Option(string[] args, string name)
     {
@@ -217,6 +315,11 @@ public partial class MainWindow : Window
             Action("Изменить «" + current.Name + "»", "Профиль сервера активной панели", "", () => EditServer(current));
         Action("Настройки", "Тема, терминал, поведение", "", OpenSettings);
         Action("Новая команда", "Сохранить команду для терминала", "", AddSnippet);
+        Action("Импорт из других программ", "PuTTY, mRemoteNG, MobaXterm", "", ImportOther);
+        Action("Экспорт резервной копии", "Серверы, ключи и пароли в один файл", "", () => RunBackup(() => Backups.Export(this, catalog)));
+        Action("Импорт резервной копии", "Восстановить из .sshbackup или .zip", "", () => RunBackup(async () => { if (await Backups.Import(this, catalog)) Reload(); }));
+        Action("Известные хосты", "Ключи серверов в known_hosts", "", ShowKnownHosts);
+        if (update != null) Action("Открыть страницу версии " + update.Version, "Новая версия Remote Manager", "", () => _ = Launcher.LaunchUriAsync(new Uri(update.Url)));
         if (panels.Count == 1) Action("Разделить окно", "Вторая панель справа", "", () => { NewPanel(); ShowWorkspace(); });
         if (panels.Count > 0) Action("Закрыть панель", "Активная панель", "", () => ClosePanel(active));
         if (active?.Session is Session shown)
@@ -586,7 +689,7 @@ public partial class MainWindow : Window
 
     // --- `--save-test REPORT`: add, rename and delete servers through the dialogs (on copies of the demo data) --
 
-    private void SaveTest(string output)
+    private async void SaveTest(string output)
     {
         var lines = new List<string>();
         void Check(string what, bool ok) => lines.Add((ok ? "ok   " : "FAIL ") + what);
@@ -622,6 +725,57 @@ public partial class MainWindow : Window
             new ServerDialog(this, catalog, renamed).DeleteForTest();
             Reload();
             Check("deleted all three", catalog.Servers.All(item => !item.Name.StartsWith("Тестовый") && item.Name != "test-renamed"));
+
+            // Import from other programs (the shared 1.x rules: free aliases, no passwords).
+            string report = ImportDialog.Apply(catalog, new List<FoundConnection>
+            {
+                new(false, "web-prod", "10.7.7.7", 2222, "admin", "", "PuTTY"),
+                new(true, "Офис RDP", "10.7.7.8", 3389, "ivan", "CORP", "mRemoteNG"),
+                new(false, "Склад VNC", "10.7.7.9", 5900, "", "", "MobaXterm", vnc: true),
+            }, catalog.Groups.Items[0].Id);
+            Reload();
+            Check("import: " + report, report.StartsWith("Импортировано подключений: 3"));
+            Check("import: clashing alias renamed to web-prod-2", catalog.Servers.Any(item => item.Name == "web-prod-2" && item.Port == 2222 && item.TabId == catalog.Groups.Items[0].Id));
+            Check("import: RDP and VNC profiles", catalog.Servers.Any(item => item.Kind == ServerKind.Rdp && item.Name == "Офис RDP" && item.Rdp.Domain == "CORP") &&
+                catalog.Servers.Any(item => item.Kind == ServerKind.Vnc && item.Name == "Склад VNC"));
+
+            // Backup and restore: protected archive, a server deleted in between comes back.
+            string archive = Path.Combine(Path.GetTempPath(), "rm-backup-" + Guid.NewGuid().ToString("N") + ".sshbackup");
+            try
+            {
+                await Backups.Export(this, catalog, archive, "Backup-Test-1", quiet: true);
+                Check("backup: archive written and protected", File.Exists(archive) && BackupArchive.IsProtected(archive));
+                new ServerDialog(this, catalog, catalog.Servers.First(item => item.Name == "web-prod-2")).DeleteForTest();
+                Reload();
+                bool restored = await Backups.Import(this, catalog, archive, "Backup-Test-1", confirmed: true);
+                Reload();
+                Check("backup: restored the deleted server", restored && catalog.Servers.Any(item => item.Name == "web-prod-2"));
+                bool wrong;
+                try { await Backups.Import(this, catalog, archive, "wrong", confirmed: true); wrong = false; }
+                catch (Exception error) when (Backups.IsBackupError(error)) { wrong = true; }
+                Check("backup: wrong password refused", wrong);
+            }
+            finally { File.Delete(archive); }
+
+            // Known hosts: search and delete.
+            File.WriteAllLines(Path.Combine(catalog.SshDirectory, "known_hosts"), new[]
+            {
+                "10.0.4.21 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+                "[127.0.0.1]:2224 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFUeY3w8WkzQ6Yb3i1gCq3vS0L1v3bJm2RXxj8YQ0kAa",
+            });
+            var hosts = new KnownHostsDialog(this, catalog.SshDirectory);
+            hosts.Load();
+            Check("known hosts: two keys, search finds one", hosts.CountForTest("") == 2 && hosts.CountForTest("10.0.4.21") == 1);
+            hosts.SelectAllForTest();
+            hosts.DeleteForTest();
+            Check("known hosts: key deleted", hosts.CountForTest("") == 1 && !File.ReadAllText(Path.Combine(catalog.SshDirectory, "known_hosts")).Contains("10.0.4.21"));
+
+            // Update check: version order and which releases a beta or a release build sees.
+            Check("updates: version order", AppUpdates.Compare("2.0.0-beta.2", "2.0.0-beta.1") > 0 && AppUpdates.Compare("2.0.0", "2.0.0-beta.9") > 0 &&
+                AppUpdates.Compare("2.0.1", "2.0.0") > 0 && AppUpdates.Compare("2.0.0-beta.10", "2.0.0-beta.9") > 0);
+            const string feed = "[{\"tag_name\":\"v2.0.0-beta.3\",\"html_url\":\"b3\",\"draft\":false},{\"tag_name\":\"v1.21.0\",\"html_url\":\"x\",\"draft\":false},{\"tag_name\":\"v2.0.0-beta.2\",\"html_url\":\"b2\",\"draft\":false},{\"tag_name\":\"v2.0.1\",\"html_url\":\"r\",\"draft\":true}]";
+            Check("updates: a beta sees the newest beta", AppUpdates.Newest(feed, "2.0.0-beta.2")?.Url == "b3");
+            Check("updates: a release ignores betas and drafts", AppUpdates.Newest(feed, "2.0.0") == null);
         }
         catch (Exception error) { lines.Add("FAIL exception " + error); }
         File.WriteAllLines(output, lines);

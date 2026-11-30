@@ -35,6 +35,7 @@
             </Grid>
           </Button>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button x:Name="UpdateButton" Classes="soft" IsVisible="False" Height="30" Padding="12,0" />
             <Button x:Name="SettingsButton" Classes="quiet" Content="Настройки" Height="34" Padding="10,0" />
             <Button x:Name="ThemeButton" Classes="quiet" Content="Тёмная тема" Height="34" Padding="10,0" />
             <Button x:Name="AddButton" Classes="primary" Content="+ Новый сервер" />

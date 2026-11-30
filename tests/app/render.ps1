@@ -36,7 +36,7 @@ foreach ($theme in 'light', 'dark') {
         $size = @('--size', "${w}x$h", '--scale', $s)
         Invoke-Shot "main-$theme-$scale" ($size + $dark)
         Invoke-Shot "palette-$theme-$scale" ($size + $dark + @('--palette', 'web'))
-        foreach ($dialog in 'server', 'edit', 'rdp', 'settings') { Invoke-Shot "dialog-$dialog-$theme-$scale" ($size + @('--dialog', $dialog) + $dark) }
+        foreach ($dialog in 'server', 'edit', 'rdp', 'settings', 'import', 'hosts') { Invoke-Shot "dialog-$dialog-$theme-$scale" ($size + @('--dialog', $dialog) + $dark) }
     }
 }
 

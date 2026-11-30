@@ -19,6 +19,8 @@ internal sealed class ServerColumn : Border
     private ServerItem selected;
 
     public event Action<ServerItem> Open;
+    /// <summary>«⋯» of the column: the window shows import, backups and known hosts.</summary>
+    public event Action<Control> MenuRequested;
     public event Action<ServerItem> Selected;
 
     public ServerColumn(ServerCatalog catalog)
@@ -32,6 +34,7 @@ internal sealed class ServerColumn : Border
         head.Children.Add(UiKit.Caps("Серверы"));
         var more = new Button { Content = "⋯", Classes = { "quiet" }, Width = 28, Height = 28, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center };
         ToolTip.SetTip(more, "Меню серверов");
+        more.Click += (_, _) => MenuRequested?.Invoke(more);
         Grid.SetColumn(more, 1);
         head.Children.Add(more);
 
