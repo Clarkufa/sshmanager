@@ -163,10 +163,12 @@ public class PasswordStoreTests
     public void PasswordsGoThroughTheStoreWithTheirNames()
     {
         var previous = SshPasswords.Store;
+        var previousName = SshPasswords.TargetName; // CoreSetup on macOS switches to Keychain accounts
         var store = new MemoryStore();
         try
         {
             SshPasswords.Store = store;
+            SshPasswords.TargetName = target => "SSH Manager/" + target.Id;
             var target = PasswordTarget.From("web-prod", "10.0.4.21", "deploy", "22");
             SshPasswords.Set(target, SshPasswords.Encode("секрет"));
             Assert.Equal("SSH Manager/" + target.Id, Assert.Single(store.Items.Keys));
@@ -181,6 +183,10 @@ public class PasswordStoreTests
             Assert.Empty(store.Items);
             Assert.Throws<ArgumentException>(() => SshPasswords.Encode("two\nlines"));
         }
-        finally { SshPasswords.Store = previous; }
+        finally
+        {
+            SshPasswords.Store = previous;
+            SshPasswords.TargetName = previousName;
+        }
     }
 }
