@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [string]$Python = 'python'
 )
@@ -7,6 +7,14 @@ $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path $Exe).Path)
 $profileType = $assembly.GetType('SshManager.VncProfile', $true)
 $filesType = $assembly.GetType('SshManager.TightVncFiles', $true)
 $token = [Threading.CancellationToken]::None
+# Server errors are explained: impersonated non-elevated user, locked desktop, file in use.
+$explain = $filesType.GetMethod('Explain', [Reflection.BindingFlags]'Static,NonPublic')
+foreach ($case in @(@('Отказано в доступе.', 'без прав администратора'), @('Access is denied.', 'без прав администратора'),
+        @('Access denied.', 'заблокирован'), @('The process cannot access the file because it is being used by another process.', 'другой программе'),
+        @('File transfers are disabled on server side.', 'выключена'), @('Something else', 'Сервер TightVNC: Something else'))) {
+    $text = $explain.Invoke($null, @($case[0]))
+    if ($text -notlike "*$($case[1])*") { throw "Explain('$($case[0])') gave: $text" }
+}
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('sshm-tight-' + [Guid]::NewGuid().ToString('N')))
 $portFile = Join-Path $work.FullName 'port'
 $fixture = Join-Path $PSScriptRoot '../vnc/tight-files-fixture.py'

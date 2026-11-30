@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace SshManager
@@ -336,10 +337,30 @@ namespace SshManager
                 }
                 if (type != 0xfc) throw BadReply();
                 uint code = ((uint)type << 24) | ((uint)wire.ReadByte() << 16) | wire.Read16();
-                if (code == Failed) throw new IOException(wire.ReadText(tight: true));
+                if (code == Failed) throw new IOException(Explain(wire.ReadText(tight: true)));
                 if (code == expected || code == alternative) return code;
                 throw BadReply();
             }
+        }
+
+        /// <summary>A TightVNC server error in words the user can act on. The server works with files as the user logged
+        /// into Windows there, with the non-elevated token, and only on the unlocked default desktop.</summary>
+        internal static string Explain(string message)
+        {
+            string text = (message ?? "").Trim();
+            if (text == "Access denied.")
+                return "Сервер TightVNC не дал доступа к файлам: рабочий стол на сервере заблокирован или на нём открыт экран входа " +
+                       "или окно UAC. Разблокируйте сеанс Windows на сервере и повторите.";
+            if (text == "File transfers are disabled on server side." || text == "File transfers is disabled")
+                return "Передача файлов выключена в настройках сервера TightVNC.";
+            if (Regex.IsMatch(text, @"(?i)access is denied|access denied|отказано в доступе"))
+                return "Windows на сервере отказала в доступе (" + text + "). TightVNC работает с файлами от имени пользователя, " +
+                       "вошедшего в Windows на сервере, и без прав администратора. Так нельзя изменить или удалить файлы в системных " +
+                       "папках (C:\\, Program Files, Windows), файлы других пользователей и файлы с атрибутом «Только чтение». " +
+                       "Удалите такой файл на сервере сами или укажите в профиле VNC «SSH-профиль для файлов».";
+            if (Regex.IsMatch(text, @"(?i)being used by another process|используется другим процессом|занят другим процессом"))
+                return "Файл на сервере открыт в другой программе (" + text + "). Закройте его там и повторите.";
+            return text.Length == 0 ? "Сервер TightVNC не выполнил операцию." : "Сервер TightVNC: " + text;
         }
 
         private static SftpProtocolException BadReply() => new SftpProtocolException("Сервер прислал некорректный ответ TightVNC.");
