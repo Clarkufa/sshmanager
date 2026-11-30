@@ -4,3 +4,7 @@ ssh-manager-*.zip
 
 # graphify knowledge graph (rebuild with: graphify update .)
 graphify-out/
+
+# Remote Manager 2.0 build output
+app/**/bin/
+app/**/obj/

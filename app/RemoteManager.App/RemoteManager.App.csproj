@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Remote Manager 2.0 prototype: one Avalonia interface for Windows, macOS and Linux (docs/ui-spec.md §2.0). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>RemoteManager</AssemblyName>
+    <RootNamespace>RemoteManager</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- VtNetCore is third-party source compiled as is. -->
+    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS1998;CA2022</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ThirdParty\VtNetCore\**\*.cs" LinkBase="ThirdParty\VtNetCore" />
+    <!-- Drives the Windows console itself; Remote Manager draws its own terminal. -->
+    <Compile Remove="..\ThirdParty\VtNetCore\VirtualTerminal\ConsoleTerminal.cs" />
+  </ItemGroup>
+
+  <!-- On Linux and macOS the PTY helper (native/pty-helper.c) is built next to the app. -->
+  <Target Name="BuildPtyHelper" AfterTargets="Build" Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+    <Exec Command="cc -O2 -Wall -o &quot;$(OutDir)rm-pty-helper&quot; &quot;$(MSBuildProjectDirectory)/../native/pty-helper.c&quot;" />
+  </Target>
+  <Target Name="PublishPtyHelper" AfterTargets="Publish" Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+    <Exec Command="cc -O2 -Wall -o &quot;$(PublishDir)rm-pty-helper&quot; &quot;$(MSBuildProjectDirectory)/../native/pty-helper.c&quot;" />
+  </Target>
+</Project>

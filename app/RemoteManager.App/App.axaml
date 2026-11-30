@@ -1,0 +1,62 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="RemoteManager.App"
+             RequestedThemeVariant="Light">
+  <!-- Design tokens: docs/ui-spec.md §2.0.1 (light and dark variants of the same names). -->
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Bg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Side" Color="#F7F8FA" />
+          <SolidColorBrush x:Key="Surface" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Line" Color="#E6E8EC" />
+          <SolidColorBrush x:Key="Chip" Color="#EEF0F3" />
+          <SolidColorBrush x:Key="Ink" Color="#16181D" />
+          <SolidColorBrush x:Key="Muted" Color="#5B6270" />
+          <SolidColorBrush x:Key="Accent" Color="#1F5BD8" />
+          <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Sel" Color="#E9EEF8" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Bg" Color="#111318" />
+          <SolidColorBrush x:Key="Side" Color="#15181E" />
+          <SolidColorBrush x:Key="Surface" Color="#1B1F26" />
+          <SolidColorBrush x:Key="Line" Color="#2A2F38" />
+          <SolidColorBrush x:Key="Chip" Color="#242932" />
+          <SolidColorBrush x:Key="Ink" Color="#E8EAEE" />
+          <SolidColorBrush x:Key="Muted" Color="#A0A7B4" />
+          <SolidColorBrush x:Key="Accent" Color="#5B8DEF" />
+          <SolidColorBrush x:Key="OnAccent" Color="#0B1220" />
+          <SolidColorBrush x:Key="Sel" Color="#1E2A44" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <SolidColorBrush x:Key="Online" Color="#1A7F4B" />
+      <SolidColorBrush x:Key="Offline" Color="#C2283A" />
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="TextBlock.caps">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="0.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.quiet">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+  </Application.Styles>
+</Application>

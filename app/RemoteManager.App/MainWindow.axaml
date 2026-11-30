@@ -1,0 +1,74 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RemoteManager.MainWindow"
+        Title="Remote Manager 2.0 — прототип"
+        Width="1280" Height="800" MinWidth="900" MinHeight="520"
+        Background="{DynamicResource Bg}"
+        FontFamily="{StaticResource InterFont}" FontSize="14">
+  <Window.Styles>
+    <Style Selector="Border.panel">
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    </Style>
+    <Style Selector="Border.panel.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+  </Window.Styles>
+  <DockPanel>
+    <!-- Header 52 (docs/ui-spec.md §2.0) -->
+    <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="16,0">
+      <Grid ColumnDefinitions="232,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource Ink}">
+            <TextBlock Text="&gt;_" Foreground="{DynamicResource Bg}" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Text="Remote Manager" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="Search" HorizontalAlignment="Stretch" MaxWidth="520" Height="34" Margin="16,0"
+                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="9"
+                HorizontalContentAlignment="Left" Foreground="{DynamicResource Muted}">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Найти сервер, сеанс или действие" VerticalAlignment="Center" />
+            <Border Grid.Column="1" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="6,0" Margin="12,0,0,0">
+              <TextBlock Text="Ctrl K" FontSize="12" />
+            </Border>
+          </Grid>
+        </Button>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="ThemeButton" Classes="quiet" Content="Тема" Height="34" />
+          <Button Classes="primary" Content="+ Новый сервер" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Status bar 30 -->
+    <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="StatusLeft" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" x:Name="StatusRight" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <Grid ColumnDefinitions="264,232,*">
+      <!-- «Серверы» -->
+      <Border Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+        <DockPanel Margin="8,16,8,8">
+          <TextBlock DockPanel.Dock="Top" Classes="caps" Text="СЕРВЕРЫ" Margin="8,0,0,10" />
+          <ListBox x:Name="Servers" Background="Transparent" />
+        </DockPanel>
+      </Border>
+      <!-- «Сеансы» -->
+      <Border Grid.Column="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+        <DockPanel Margin="8,16,8,8">
+          <TextBlock DockPanel.Dock="Top" Classes="caps" x:Name="SessionsTitle" Text="СЕАНСЫ" Margin="8,0,0,10" />
+          <ListBox x:Name="Sessions" Background="Transparent" />
+        </DockPanel>
+      </Border>
+      <!-- Workspace: two panels with a splitter -->
+      <Grid Grid.Column="2" Background="{DynamicResource Side}" ColumnDefinitions="*,8,*" Margin="0">
+        <Border x:Name="LeftFrame" Classes="panel" Margin="8,8,0,8" CornerRadius="12" BorderThickness="1" ClipToBounds="True" />
+        <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns" />
+        <Border x:Name="RightFrame" Classes="panel" Grid.Column="2" Margin="0,8,8,8" CornerRadius="12" BorderThickness="1" ClipToBounds="True" />
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

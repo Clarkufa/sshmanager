@@ -1,0 +1,53 @@
+name: Remote Manager 2.0 prototype
+
+# Builds the Avalonia prototype (app/) on Windows, Linux and macOS, runs the PTY self-test on each and keeps
+# single-file builds to try. Manual runs and pushes that touch app/.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['app/**', '.github/workflows/app-prototype.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            rid: win-x64
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: macos-15
+            rid: osx-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        shell: bash
+        run: dotnet build app/RemoteManager.App -c Release
+      - name: PTY self-test
+        shell: bash
+        run: |
+          set -e
+          out=$(find app/RemoteManager.App/bin/Release -maxdepth 2 -type d -name 'net10.0' | head -1)
+          if [ "$RUNNER_OS" = "Windows" ]; then "$out/RemoteManager.exe" --pty-selftest | cat; else "$out/RemoteManager" --pty-selftest; fi
+      - name: Publish single file
+        shell: bash
+        run: |
+          dotnet publish app/RemoteManager.App -c Release -r ${{ matrix.rid }} --self-contained \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+            -o build/app-${{ matrix.rid }}
+          ls -la build/app-${{ matrix.rid }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: remote-manager-2-prototype-${{ matrix.rid }}
+          path: build/app-${{ matrix.rid }}
+          if-no-files-found: error
