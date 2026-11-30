@@ -53,6 +53,12 @@ $frame.Bitmap.Save((Join-Path $Shots 'vnc-frame.png'))
 $s.Form.ClientSize = New-Object Drawing.Size(1200, 760); Pump 0.5
 $want = "$($s.Desktop.ClientSize.Width)x$($s.Desktop.ClientSize.Height)"
 Check "resize follows ($want)" (Wait { (RemoteSize) -eq $want } 15)
+# --- full screen: a window owned by the main form (not by itself), then back into the form
+$s.Desktop.FullScreen(); Pump 0.5
+$full = Field $s.Desktop 'fullScreenForm'
+Check "full screen opens a window owned by the main form" ($null -ne $full -and $full.Owner -eq $s.Form -and $s.Desktop.Parent -eq $full)
+if ($full) { $full.Close() }; Pump 0.5
+Check "leaving full screen puts the desktop back" ($s.Desktop.Parent -eq $s.Form -and $null -eq (Field $s.Desktop 'fullScreenForm'))
 # --- Hextile and Raw (the server picks ZRLE when it may)
 foreach ($encoding in @(@{ Name = 'Hextile'; List = [int[]](5, 1, 0) }, @{ Name = 'Raw'; List = [int[]](0) })) {
     (T 'VncClient').GetField('EncodingsOverride', $NP).SetValue($null, $encoding.List)

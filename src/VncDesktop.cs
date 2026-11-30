@@ -407,6 +407,7 @@ namespace SshManager
         {
             if (fullScreenForm != null || !IsConnected || Parent == null) return;
             var home = Parent;
+            var owner = FindForm(); // before the desktop moves into the full screen form
             int index = home.Controls.GetChildIndex(this);
             var form = new Form
             {
@@ -436,7 +437,7 @@ namespace SshManager
             };
             fullScreenForm = form;
             fullScreenBar = bar;
-            form.Show(FindForm());
+            form.Show(owner);
             Focus();
         }
 
