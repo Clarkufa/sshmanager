@@ -91,12 +91,7 @@ namespace SshManager
             Controls.Add(frame);
 
             add = Theme.Button("Добавить сервер", 158, true, Glyph.Plus);
-            add.Click += (sender, args) =>
-            {
-                if (kind == CatalogKind.Rdp) EditDesktop(null);
-                else if (kind == CatalogKind.Vnc) EditVnc(null);
-                else EditConnection(null);
-            };
+            add.Click += (sender, args) => AddServer();
             var header = catalogHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 8, RowCount = 1, Margin = new Padding(10, 0, 10, 0) };
             header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38));
@@ -656,8 +651,11 @@ namespace SshManager
                 item.Checked = current == sort;
                 order.DropDownItems.Add(item);
             }
+            var addServer = Theme.MenuItem("Добавить сервер…", Glyph.Plus, (sender, args) => AddServer());
+            addServer.ShortcutKeyDisplayString = "Ctrl+N";
             columnMenu.Items.AddRange(new ToolStripItem[]
             {
+                addServer,
                 Theme.MenuItem("Новая вкладка…", Glyph.Plus, (sender, args) => EditGroup(null)),
                 order,
                 new ToolStripSeparator(),
@@ -811,6 +809,14 @@ namespace SshManager
                 item.Checked = profile.GroupId == id;
                 move.DropDownItems.Add(item);
             }
+        }
+
+        /// <summary>«Добавить сервер» (header button, «⋯» menu, Ctrl+N): the dialog of the protocol chosen in «Серверы».</summary>
+        private void AddServer()
+        {
+            if (kind == CatalogKind.Rdp) EditDesktop(null);
+            else if (kind == CatalogKind.Vnc) EditVnc(null);
+            else EditConnection(null);
         }
 
         private void EditDesktop(RdpProfile profile)

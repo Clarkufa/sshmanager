@@ -340,6 +340,7 @@ private struct ColumnMenu: View {
         (.nameDescending, "По названию ↓"), (.address, "По адресу ↑"), (.addressDescending, "По адресу ↓")]
 
     var body: some View {
+        Button { manager.addCatalogEntry() } label: { Label("Добавить сервер…", systemImage: "plus") }
         Button { manager.groupEditor = GroupEditorState() } label: { Label("Новая вкладка…", systemImage: "plus") }
         Menu {
             ForEach(Self.orders, id: \.0) { pair in

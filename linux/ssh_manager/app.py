@@ -429,6 +429,7 @@ class Window(Gtk.ApplicationWindow):
         orders = (("original", "Исходный порядок"), ("name", "По названию ↑"), ("name_desc", "По названию ↓"),
                   ("address", "По адресу ↑"), ("address_desc", "По адресу ↓"))
         return menu_at(widget, None, [
+            Item("Добавить сервер…", self.add_profile, icon="plus"),
             Item("Новая вкладка…", self.new_group, icon="plus"),
             Item("Сортировка", icon="move", children=[Item(title, lambda value=value: self.set_sort(value), checked=current == value)
                                                     for value, title in orders]),
