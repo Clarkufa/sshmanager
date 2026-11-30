@@ -98,7 +98,6 @@ namespace SshManager
 
             using (var configLock = new RestoreLock(ConfigFile.WriteLock))
             using (var settingsLock = new RestoreLock(GroupFile.WriteLock))
-            using (var identity = WindowsIdentity.GetCurrent())
             {
                 try
                 {
@@ -109,7 +108,7 @@ namespace SshManager
                         Directory.CreateDirectory(folder);
                         BackupPaths.RequireRegularPath(item.Path);
                         item.Staged = Path.Combine(folder, ".ssh-manager-" + Guid.NewGuid().ToString("N") + ".tmp");
-                        Stage(item, identity.User);
+                        Stage(item);
                         if (item.Before == null) continue;
                         string recovery = item.IsSshFile ? sshRecovery : settingsRecovery;
                         item.Original = BackupPaths.Under(recovery, item.Relative);
@@ -182,22 +181,45 @@ namespace SshManager
                 throw new IOException("Файл изменился после проверки архива. Начните импорт заново. «" + item.Path + "».");
         }
 
-        private static void Stage(Change item, SecurityIdentifier user)
+        private static void Stage(Change item)
         {
             FileStream stream;
-            if (item.IsSshFile)
-            {
-                var access = new FileSecurity();
-                access.SetOwner(user);
-                access.SetAccessRuleProtection(true, false);
-                access.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
-                stream = new FileStream(item.Staged, FileMode.CreateNew, FileSystemRights.WriteData, FileShare.None, 4096, FileOptions.None, access);
-            }
-            else stream = new FileStream(item.Staged, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            if (!item.IsSshFile) stream = new FileStream(item.Staged, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+#if NET
+            // Remote Manager 2.0 on Linux and macOS: SSH files readable by their owner only (0600).
+            else if (!OperatingSystem.IsWindows())
+                stream = new FileStream(item.Staged, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                });
+#endif
+            else stream = CreatePrivate(item.Staged);
             using (stream)
             {
                 stream.Write(item.Data, 0, item.Data.Length);
                 stream.Flush(true);
+            }
+        }
+
+        /// <summary>Windows: an SSH file only the current user can open (owner and one full-control rule, no inheritance).</summary>
+#if NET
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
+        private static FileStream CreatePrivate(string path)
+        {
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                var user = identity.User;
+                var access = new FileSecurity();
+                access.SetOwner(user);
+                access.SetAccessRuleProtection(true, false);
+                access.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
+#if NET
+                return new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.WriteData, FileShare.None, 4096, FileOptions.None, access);
+#else
+                return new FileStream(path, FileMode.CreateNew, FileSystemRights.WriteData, FileShare.None, 4096, FileOptions.None, access);
+#endif
             }
         }
 

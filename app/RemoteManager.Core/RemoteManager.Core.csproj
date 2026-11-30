@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Remote Manager 2.0 core: the platform-independent logic of 1.x, shared as the same source files from src/
+       (1.x keeps compiling them for .NET Framework 4.8), so both versions have one copy of the logic. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>SshManager</RootNamespace>
+    <AssemblyName>RemoteManager.Core</AssemblyName>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\BackupArchive.cs" Link="Shared\BackupArchive.cs" />
+    <Compile Include="..\..\src\BackupFiles.cs" Link="Shared\BackupFiles.cs" />
+    <Compile Include="..\..\src\BackupRestore.cs" Link="Shared\BackupRestore.cs" />
+    <Compile Include="..\..\src\CatalogKind.cs" Link="Shared\CatalogKind.cs" />
+    <Compile Include="..\..\src\Groups.cs" Link="Shared\Groups.cs" />
+    <Compile Include="..\..\src\IRemoteFiles.cs" Link="Shared\IRemoteFiles.cs" />
+    <Compile Include="..\..\src\KnownHosts.cs" Link="Shared\KnownHosts.cs" />
+    <Compile Include="..\..\src\RdpProfile.cs" Link="Shared\RdpProfile.cs" />
+    <Compile Include="..\..\src\SshPasswords.cs" Link="Shared\SshPasswords.cs" />
+    <Compile Include="..\..\src\SftpClient.cs" Link="Shared\SftpClient.cs" />
+    <Compile Include="..\..\src\SftpTransfers.cs" Link="Shared\SftpTransfers.cs" />
+    <Compile Include="..\..\src\SshConfig.cs" Link="Shared\SshConfig.cs" />
+    <Compile Include="..\..\src\TightVncFiles.cs" Link="Shared\TightVncFiles.cs" />
+    <Compile Include="..\..\src\VncClipboard.cs" Link="Shared\VncClipboard.cs" />
+    <Compile Include="..\..\src\VncProfile.cs" Link="Shared\VncProfile.cs" />
+    <Compile Include="..\..\src\VncTunnel.cs" Link="Shared\VncTunnel.cs" />
+    <!-- Platform-independent parts of 1.x classes (partial), without their WinForms halves. -->
+    <Compile Include="..\..\src\KeyFiles.cs" Link="Shared\KeyFiles.cs" />
+    <Compile Include="..\..\src\Terminal.Shared.cs" Link="Shared\Terminal.Shared.cs" />
+    <Compile Include="..\..\src\Theme.Errors.cs" Link="Shared\Theme.Errors.cs" />
+    <Compile Include="..\..\src\VncClient.Auth.cs" Link="Shared\VncClient.Auth.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Windows ACLs for restored SSH key files (BackupRestore). -->
+    <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
+  </ItemGroup>
+</Project>

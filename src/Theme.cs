@@ -12,7 +12,7 @@ namespace SshManager
     internal enum Glyph { None, Plus, Refresh, Edit, Delete, Terminal, Server, Folder, Move, MoveLeft, Copy, Key, Browse, Dot, Moon, Sun, Star, Settings }
     internal enum ButtonStyle { Outline, Primary, Quiet, Tab, SelectedTab }
 
-    internal static class Theme
+    internal static partial class Theme
     {
         private enum Tone { Canvas, Surface, Ink, Muted, Line, Selection, Mint, Teal, Danger, Primary, PrimaryHover, Disabled }
         private static readonly Color[] Light = Palette(0xf6f8fb, 0xffffff, 0x102235, 0x485c6d, 0xdfe6ee, 0xeaf2fa,
@@ -387,11 +387,6 @@ namespace SshManager
             int inset = Math.Max(1, (dpi + 95) / 96);
             return new Rectangle(bounds.X + inset, bounds.Y + inset,
                 bounds.Width - inset * 2 - 1, bounds.Height - inset * 2 - 1);
-        }
-
-        public static bool IsFileError(Exception exception)
-        {
-            return exception is IOException || exception is UnauthorizedAccessException || exception is System.Security.SecurityException;
         }
 
         public static void ShowError(IWin32Window owner, Exception exception)

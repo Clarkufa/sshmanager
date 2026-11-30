@@ -58,10 +58,6 @@ namespace SshManager
 
     internal static class SshPasswords
     {
-        private const uint Generic = 1;
-        private const uint PersistLocal = 2;
-        private const int NotFound = 1168;
-        private const int NoLogonSession = 1312;
         // Leave space for the newline and null terminator in OpenSSH's askpass reader.
         public const int MaxBytes = 1022;
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
@@ -95,51 +91,26 @@ namespace SshManager
 
         public static byte[] Read(PasswordTarget target) => target == null ? null : Read(Name(target));
 
+        /// <summary>The system password store: Windows Credential Manager by default; Remote Manager 2.0 sets
+        /// Secret Service on Linux and the Keychain on macOS (app/RemoteManager.Core/CredentialStores.cs).</summary>
+        public static ICredentialStore Store = new WindowsCredentialStore();
+
         internal static byte[] Read(string name)
         {
-            if (!CredRead(name, Generic, 0, out IntPtr pointer))
-            {
-                int error = Marshal.GetLastWin32Error();
-                if (error == NotFound || error == NoLogonSession) return null;
-                throw VaultError("прочитать", error);
-            }
-            try
-            {
-                var credential = Marshal.PtrToStructure<Credential>(pointer);
-                if (credential.Size <= 0 || credential.Size > MaxBytes) return null;
-                var bytes = new byte[credential.Size];
-                Marshal.Copy(credential.Blob, bytes, 0, bytes.Length);
-                for (int i = 0; i < credential.Size; i++) Marshal.WriteByte(credential.Blob, i, 0);
-                if (IsValid(bytes)) return bytes;
-                Clear(bytes);
-                return null;
-            }
-            finally { CredFree(pointer); }
+            var bytes = Store.Read(name);
+            if (bytes == null) return null;
+            if (bytes.Length <= MaxBytes && IsValid(bytes)) return bytes;
+            Clear(bytes);
+            return null;
         }
 
         public static void Set(PasswordTarget target, byte[] password) => Set(Name(target), target.User, password);
 
         internal static void Set(string name, string user, byte[] password)
         {
-            if (password == null)
-            {
-                if (CredDelete(name, Generic, 0)) return;
-                int error = Marshal.GetLastWin32Error();
-                if (error != NotFound) throw VaultError("удалить", error);
-                return;
-            }
+            if (password == null) { Store.Delete(name); return; }
             if (!IsValid(password)) throw new InvalidDataException("Неверный формат сохранённого пароля.");
-            var blob = GCHandle.Alloc(password, GCHandleType.Pinned);
-            try
-            {
-                var credential = new Credential
-                {
-                    Type = Generic, Target = name, Size = password.Length, Blob = blob.AddrOfPinnedObject(),
-                    Persist = PersistLocal, User = String.IsNullOrEmpty(user) ? null : user
-                };
-                if (!CredWrite(ref credential, 0)) throw VaultError("сохранить", Marshal.GetLastWin32Error());
-            }
-            finally { blob.Free(); }
+            Store.Write(name, user, password);
         }
 
         public static bool IsBackupEntry(string path) => path.StartsWith(BackupPrefix, StringComparison.OrdinalIgnoreCase);
@@ -156,6 +127,67 @@ namespace SshManager
         }
 
         internal static string Name(PasswordTarget target) => "SSH Manager/" + target.Id;
+    }
+
+    /// <summary>Where passwords are kept. Names are the 1.x ones («SSH Manager/…»), so saved passwords stay found.</summary>
+    internal interface ICredentialStore
+    {
+        /// <summary>The secret, or null when there is none (or the store is not available in this session).</summary>
+        byte[] Read(string name);
+        void Write(string name, string user, byte[] secret);
+        /// <summary>Removes the secret; a missing one is not an error.</summary>
+        void Delete(string name);
+    }
+
+    /// <summary>Windows Credential Manager, generic credentials persisted on this computer.</summary>
+    internal sealed class WindowsCredentialStore : ICredentialStore
+    {
+        private const uint Generic = 1;
+        private const uint PersistLocal = 2;
+        private const int NotFound = 1168;
+        private const int NoLogonSession = 1312;
+
+        public byte[] Read(string name)
+        {
+            if (!CredRead(name, Generic, 0, out IntPtr pointer))
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (error == NotFound || error == NoLogonSession) return null;
+                throw VaultError("прочитать", error);
+            }
+            try
+            {
+                var credential = Marshal.PtrToStructure<Credential>(pointer);
+                if (credential.Size <= 0 || credential.Size > SshPasswords.MaxBytes) return null;
+                var bytes = new byte[credential.Size];
+                Marshal.Copy(credential.Blob, bytes, 0, bytes.Length);
+                for (int i = 0; i < credential.Size; i++) Marshal.WriteByte(credential.Blob, i, 0);
+                return bytes;
+            }
+            finally { CredFree(pointer); }
+        }
+
+        public void Write(string name, string user, byte[] secret)
+        {
+            var blob = GCHandle.Alloc(secret, GCHandleType.Pinned);
+            try
+            {
+                var credential = new Credential
+                {
+                    Type = Generic, Target = name, Size = secret.Length, Blob = blob.AddrOfPinnedObject(),
+                    Persist = PersistLocal, User = String.IsNullOrEmpty(user) ? null : user
+                };
+                if (!CredWrite(ref credential, 0)) throw VaultError("сохранить", Marshal.GetLastWin32Error());
+            }
+            finally { blob.Free(); }
+        }
+
+        public void Delete(string name)
+        {
+            if (CredDelete(name, Generic, 0)) return;
+            int error = Marshal.GetLastWin32Error();
+            if (error != NotFound) throw VaultError("удалить", error);
+        }
 
         private static IOException VaultError(string action, int error)
         {

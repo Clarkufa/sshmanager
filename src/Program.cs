@@ -58,9 +58,8 @@ namespace SshManager
         }
     }
 
-    internal static class Terminal
+    internal static partial class Terminal
     {
-        public static string SshDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
 
         public static PasswordTarget FindPasswordTarget(string alias, string id)
         {
@@ -146,29 +145,8 @@ namespace SshManager
             }
         }
 
-        public static string Quote(string argument)
-        {
-            var quoted = new StringBuilder().Append('"');
-            int backslashes = 0;
-            foreach (char ch in argument)
-            {
-                if (ch == '\\') { backslashes++; continue; }
-                quoted.Append('\\', ch == '"' ? backslashes * 2 + 1 : backslashes);
-                quoted.Append(ch);
-                backslashes = 0;
-            }
-            return quoted.Append('\\', backslashes * 2).Append('"').ToString();
-        }
-
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(uint processId);
 
-        public static string SshExecutable()
-        {
-            var ssh = Path.Combine(Environment.SystemDirectory, "OpenSSH", "ssh.exe");
-            if (!File.Exists(ssh))
-                throw new IOException("Установите компонент «Клиент OpenSSH» в дополнительных компонентах Windows.");
-            return ssh;
-        }
     }
 }

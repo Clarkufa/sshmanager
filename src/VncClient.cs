@@ -12,24 +12,6 @@ using System.Threading;
 
 namespace SshManager
 {
-    /// <summary>A VNC error with a message for the user.</summary>
-    internal class RfbException : IOException
-    {
-        public RfbException(string message, Exception inner = null) : base(message, inner) { }
-    }
-
-    /// <summary>The server asks for a VNC password and none was given: ask the user and connect again.</summary>
-    internal sealed class RfbPasswordRequired : RfbException
-    {
-        public RfbPasswordRequired() : base("Нужен пароль VNC.") { }
-    }
-
-    /// <summary>The server rejected the password.</summary>
-    internal sealed class RfbAuthenticationFailed : RfbException
-    {
-        public RfbAuthenticationFailed(string reason) : base("Неверный пароль VNC." + (String.IsNullOrEmpty(reason) ? "" : " " + reason)) { }
-    }
-
     /// <summary>
     /// The framebuffer: 32-bit pixels 0x00RRGGBB in a pinned array that a Bitmap shares, so the decoder writes pixels and
     /// the control draws the Bitmap without copying. Access it under <see cref="Lock"/>.
@@ -70,7 +52,7 @@ namespace SshManager
     /// A VNC (RFB 3.3, 3.7, 3.8, RFC 6143) client: security None and VNC Authentication; Raw, CopyRect, Hextile and
     /// ZRLE encodings; DesktopSize and ExtendedDesktopSize. Reads on a background thread; events come from that thread.
     /// </summary>
-    internal sealed class VncClient : IDisposable
+    internal sealed partial class VncClient : IDisposable
     {
         private const int Raw = 0, CopyRect = 1, Hextile = 5, Zrle = 16, DesktopSize = -223, ExtendedDesktopSize = -308;
         private readonly VncClipboard clipboard;
@@ -203,22 +185,6 @@ namespace SshManager
         }
 
         /// <summary>VNC Authentication: DES-encrypt the challenge with the password, each key byte bit-reversed.</summary>
-        internal static byte[] EncryptChallenge(byte[] challenge, string password)
-        {
-            var key = new byte[8];
-            var bytes = Encoding.GetEncoding(28591).GetBytes(password ?? "");
-            for (int i = 0; i < 8 && i < bytes.Length; i++)
-            {
-                int value = bytes[i], reversed = 0;
-                for (int bit = 0; bit < 8; bit++) if ((value & (1 << bit)) != 0) reversed |= 0x80 >> bit;
-                key[i] = (byte)reversed;
-            }
-            if (DES.IsWeakKey(key) || DES.IsSemiWeakKey(key)) throw new RfbException("Этот пароль VNC не поддерживается.");
-            using (var des = new DESCryptoServiceProvider { Mode = CipherMode.ECB, Padding = PaddingMode.None, Key = key })
-            using (var encryptor = des.CreateEncryptor())
-                return encryptor.TransformFinalBlock(challenge, 0, challenge.Length);
-        }
-
         // --- server messages -----------------------------------------------------------------------------------
 
         private void Loop()
