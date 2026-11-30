@@ -11,52 +11,217 @@
           <SolidColorBrush x:Key="Side" Color="#F7F8FA" />
           <SolidColorBrush x:Key="Surface" Color="#FFFFFF" />
           <SolidColorBrush x:Key="Line" Color="#E6E8EC" />
+          <SolidColorBrush x:Key="Row" Color="#F1F2F4" />
           <SolidColorBrush x:Key="Chip" Color="#EEF0F3" />
           <SolidColorBrush x:Key="Ink" Color="#16181D" />
           <SolidColorBrush x:Key="Muted" Color="#5B6270" />
           <SolidColorBrush x:Key="Accent" Color="#1F5BD8" />
+          <SolidColorBrush x:Key="AccentHover" Color="#2F6FEA" />
           <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="AccentSoft" Color="#EAF0FD" />
+          <SolidColorBrush x:Key="AccentText" Color="#1747AB" />
           <SolidColorBrush x:Key="Sel" Color="#E9EEF8" />
+          <SolidColorBrush x:Key="Hover" Color="#EEF0F3" />
+          <SolidColorBrush x:Key="Scrim" Color="#5216181D" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="Bg" Color="#111318" />
           <SolidColorBrush x:Key="Side" Color="#15181E" />
           <SolidColorBrush x:Key="Surface" Color="#1B1F26" />
           <SolidColorBrush x:Key="Line" Color="#2A2F38" />
+          <SolidColorBrush x:Key="Row" Color="#20242B" />
           <SolidColorBrush x:Key="Chip" Color="#242932" />
           <SolidColorBrush x:Key="Ink" Color="#E8EAEE" />
           <SolidColorBrush x:Key="Muted" Color="#A0A7B4" />
           <SolidColorBrush x:Key="Accent" Color="#5B8DEF" />
+          <SolidColorBrush x:Key="AccentHover" Color="#7AA3F3" />
           <SolidColorBrush x:Key="OnAccent" Color="#0B1220" />
+          <SolidColorBrush x:Key="AccentSoft" Color="#1E2A44" />
+          <SolidColorBrush x:Key="AccentText" Color="#A9C3FF" />
           <SolidColorBrush x:Key="Sel" Color="#1E2A44" />
+          <SolidColorBrush x:Key="Hover" Color="#20242B" />
+          <SolidColorBrush x:Key="Scrim" Color="#8C000000" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
-      <SolidColorBrush x:Key="Online" Color="#1A7F4B" />
-      <SolidColorBrush x:Key="Offline" Color="#C2283A" />
     </ResourceDictionary>
   </Application.Resources>
 
   <Application.Styles>
     <FluentTheme />
+
+    <!-- Text in caps (column headers) -->
     <Style Selector="TextBlock.caps">
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="LetterSpacing" Value="0.5" />
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     </Style>
+
+    <!-- Every button: no Fluent chrome; each class below sets its own look (docs/ui-spec.md §2.0.4). -->
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="{DynamicResource Accent}" />
       <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
-      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Height" Value="34" />
       <Setter Property="Padding" Value="14,0" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.quiet">
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentHover}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+    </Style>
+
+    <Style Selector="Button.soft">
+      <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.soft:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Sel}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+    </Style>
+
+    <Style Selector="Button.outline">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Button.quiet, Button.flat">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.outline:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.quiet:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.flat:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Hover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Button.row.selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Sel}" />
+    </Style>
+
+    <!-- Segmented switch (SSH / RDP / VNC) -->
+    <Style Selector="Button.segment">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.segment:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Button.segment.selected">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Button.segment.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Button.segment.selected">
+      <Setter Property="Effect">
+        <DropShadowEffect BlurRadius="2" OffsetY="1" Opacity="0.12" />
+      </Setter>
+    </Style>
+
+    <!-- Filter pills on the start page -->
+    <Style Selector="Button.pill">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="12,4" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.pill.selected">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="Foreground" Value="{DynamicResource Bg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Button.pill.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="Foreground" Value="{DynamicResource Bg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+    </Style>
+
+    <!-- Fields -->
+    <Style Selector="TextBox">
       <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="ComboBox:pointerover /template/ Border#Background">
+      <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+    </Style>
+
+    <Style Selector="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="CheckBox:checked:pointerover /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="{DynamicResource AccentHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentHover}" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Path#CheckGlyph">
+      <Setter Property="Fill" Value="{DynamicResource OnAccent}" />
+    </Style>
+
+    <!-- A field without its own frame (the palette query) -->
+    <Style Selector="TextBox.bare /template/ Border#PART_BorderElement">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.bare:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.bare:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
     </Style>
   </Application.Styles>
 </Application>

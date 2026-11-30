@@ -1,0 +1,247 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using RemoteManager.Catalog;
+using SshManager;
+
+namespace RemoteManager.Ui;
+
+/// <summary>
+/// «Новый сервер» and the server profile (mockup «Окно профиля», docs/ui-spec.md §2.0): one window for SSH, RDP and
+/// VNC. SSH servers are written to ~/.ssh/config through the 1.x ConfigDocument (comments and order untouched),
+/// RDP and VNC profiles to tabs.xml, passwords to the system store under the 1.x names.
+/// </summary>
+internal sealed class ServerDialog : Dialog
+{
+    private readonly ServerCatalog catalog;
+    private readonly ServerItem editing;
+    private readonly List<Button> kinds = new();
+    private readonly List<string> tabIds = new() { null };
+    private readonly List<string> sshAliases;
+    private ServerKind kind;
+
+    private readonly TextBox name = Input(), host = Input(), port = Input(), user = Input(), domain = Input(), key = Input("", "~/.ssh/id_ed25519"), jump = Input("", "Напрямую");
+    private readonly TextBox password = Input().With(box => box.PasswordChar = '•');
+    private readonly ComboBox tab, via;
+
+    public ServerDialog(Window owner, ServerCatalog catalog, ServerItem editing = null, ServerKind kind = ServerKind.Ssh) : base(owner, 560)
+    {
+        this.catalog = catalog;
+        this.editing = editing;
+        this.kind = editing?.Kind ?? kind;
+        var groups = catalog.Groups;
+        tabIds.AddRange(groups.Items.Select(group => group.Id));
+        tab = Choice(new[] { "Без вкладки" }.Concat(groups.Items.Select(group => group.Name)), tabIds.IndexOf(editing?.TabId));
+        sshAliases = catalog.Servers.Where(item => item.Kind == ServerKind.Ssh).Select(item => item.Name).ToList();
+        via = Choice(new[] { "Напрямую" }.Concat(sshAliases), editing?.Vnc is { Via.Length: > 0 } vnc ? sshAliases.IndexOf(vnc.Via) + 1 : 0);
+        Fill();
+
+        var buttons = new List<Button>();
+        if (editing != null)
+        {
+            var delete = new Button { Content = "Удалить", Classes = { "outline" }, Height = 34, Padding = new Thickness(14, 0) };
+            delete.Click += (_, _) =>
+            {
+                // Two clicks: the first asks, the second deletes (no extra window over the dialog).
+                if (delete.Tag == null) { delete.Tag = true; delete.Content = "Удалить без возврата?"; delete.Foreground = UiKit.Offline; return; }
+                try { Delete(); Saved = true; Close(); }
+                catch (Exception problem) when (problem is InvalidOperationException or IOException or UnauthorizedAccessException) { ShowError(problem.Message); }
+            };
+            buttons.Add(delete);
+        }
+        SetButtons(editing == null ? "Добавить" : "Сохранить", buttons.ToArray());
+        Build();
+        Opened += (_, _) => name.Focus();
+    }
+
+    private void Fill()
+    {
+        if (editing == null)
+        {
+            user.Text = catalog.Groups.Preferences.DefaultUser;
+            return;
+        }
+        name.Text = editing.Name;
+        host.Text = editing.Host;
+        user.Text = editing.User;
+        switch (editing.Kind)
+        {
+            case ServerKind.Ssh:
+                var ssh = editing.Ssh;
+                port.Text = ssh.Get("port");
+                key.Text = ssh.Keys.FirstOrDefault()?.Value ?? "";
+                jump.Text = ssh.Get("proxyjump");
+                break;
+            case ServerKind.Rdp:
+                port.Text = editing.Rdp.Port.ToString();
+                domain.Text = editing.Rdp.Domain;
+                break;
+            case ServerKind.Vnc:
+                port.Text = editing.Vnc.Port.ToString();
+                break;
+        }
+    }
+
+    private void Build()
+    {
+        string label = kind switch { ServerKind.Rdp => "RDP", ServerKind.Vnc => "VNC", _ => "SSH" };
+        SetHeading(editing == null ? "Новый сервер" : editing.Name,
+            editing == null ? "Сервер появится в колонке «Серверы» и на стартовой странице."
+            : kind == ServerKind.Ssh ? "SSH-сервер из " + catalog.ConfigPath : label + "-подключение");
+
+        var form = new StackPanel { Spacing = 14 };
+        if (editing == null) form.Children.Add(KindSwitch());
+        form.Children.Add(Field(kind == ServerKind.Ssh ? "Псевдоним" : "Название", name,
+            kind == ServerKind.Ssh ? "Имя для команды ssh и строки Host в ~/.ssh/config." : null));
+        name.Watermark = kind == ServerKind.Ssh ? "web-prod" : "Офисный компьютер";
+        host.Watermark = kind == ServerKind.Ssh ? "10.0.4.21 или server.example.com" : "Адрес компьютера";
+        port.Watermark = kind switch { ServerKind.Rdp => "3389", ServerKind.Vnc => "5900", _ => "22" };
+        form.Children.Add(Row("*,110", Field("Адрес", host), Field("Порт", port)));
+        if (kind == ServerKind.Rdp) form.Children.Add(Row("*,*", Field("Пользователь", user), Field("Домен", domain)));
+        else form.Children.Add(Field("Пользователь", user));
+        bool stored = editing != null && HasPassword();
+        password.Watermark = stored ? "Сохранён — оставьте пустым, чтобы не менять" : "Не сохранять";
+        form.Children.Add(Field("Пароль", password, kind == ServerKind.Ssh ? "Хранится в системном хранилище паролей, не в config." : null));
+        if (kind == ServerKind.Ssh)
+        {
+            form.Children.Add(Field("Ключ", key));
+            form.Children.Add(Field("Переход через (ProxyJump)", jump, "Псевдоним или user@host:port; несколько — через запятую."));
+        }
+        if (kind == ServerKind.Vnc) form.Children.Add(Field("Через SSH-сервер", via, "Подключение пойдёт через SSH-туннель к выбранному серверу."));
+        form.Children.Add(Field("Вкладка", tab));
+        SetBody(form);
+    }
+
+    private Control KindSwitch()
+    {
+        kinds.Clear();
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 2 };
+        int column = 0;
+        foreach (var (label, value) in new[] { ("SSH", ServerKind.Ssh), ("RDP", ServerKind.Rdp), ("VNC", ServerKind.Vnc) })
+        {
+            var button = new Button { Content = label, Classes = { "segment" }, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            button.Classes.Set("selected", value == kind);
+            button.Click += (_, _) => { kind = value; ShowError(null); Build(); };
+            Grid.SetColumn(button, column++);
+            grid.Children.Add(button);
+            kinds.Add(button);
+        }
+        return new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(3), Child = grid }.Res(Border.BackgroundProperty, "Chip");
+    }
+
+    private bool HasPassword()
+    {
+        try
+        {
+            return editing.Kind switch
+            {
+                ServerKind.Rdp => RdpPasswords.Exists(editing.Rdp),
+                ServerKind.Vnc => VncPasswords.Exists(editing.Vnc),
+                _ => SshPasswords.Exists(PasswordTarget.From(editing.Ssh)),
+            };
+        }
+        catch (Exception error) when (error is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    /// <summary>`--save-test`: fill the form as a user would and press the main button; returns the error line or null.</summary>
+    internal string SubmitForTest(string alias, string address, string portText, string account, int tabIndex, int viaIndex = 0)
+    {
+        name.Text = alias;
+        host.Text = address;
+        port.Text = portText;
+        user.Text = account;
+        tab.SelectedIndex = tabIndex;
+        via.SelectedIndex = viaIndex;
+        Submit();
+        return Saved ? null : ErrorText ?? "not saved";
+    }
+
+    internal void DeleteForTest() { Delete(); Saved = true; }
+
+    private string TabId => tabIds[Math.Max(0, tab.SelectedIndex)];
+    private static string NewId() => Guid.NewGuid().ToString("N");
+
+    protected override void Save()
+    {
+        switch (kind)
+        {
+            case ServerKind.Ssh: SaveSsh(); break;
+            case ServerKind.Rdp: SaveRdp(); break;
+            default: SaveVnc(); break;
+        }
+    }
+
+    private void SaveSsh()
+    {
+        var file = new ConfigFile(catalog.ConfigPath);
+        var document = file.Load();
+        var connection = editing == null ? null
+            : document.Connections().FirstOrDefault(item => item.Alias.Equals(editing.Name, StringComparison.OrdinalIgnoreCase))
+              ?? throw new InvalidOperationException("Сервер уже удалён из config. Обновите список.");
+        var keys = connection?.Keys ?? new List<Identity>();
+        string wanted = key.Text.Trim(), first = keys.FirstOrDefault()?.Value ?? "";
+        if (wanted != first)
+        {
+            if (wanted.Length == 0) keys.RemoveAt(0);
+            else if (keys.Count > 0) keys[0] = new Identity(wanted, keys[0].LineIndex);
+            else keys.Add(new Identity(wanted));
+        }
+        var values = new ConnectionValues
+        {
+            Alias = name.Text.Trim(), HostName = host.Text.Trim(), User = user.Text.Trim(), Port = port.Text.Trim(),
+            Keys = keys, ProxyJump = jump.Text.Trim(), Forwards = connection?.Forwards ?? new List<string>(),
+        };
+        document.Update(connection, values);
+        file.Save(document);
+        new GroupFile(catalog.TabsFile).Update(groups =>
+        {
+            if (editing != null) groups.Move(editing.Name, null);
+            groups.Move(values.Alias, TabId);
+        });
+        if (password.Text.Length > 0)
+        {
+            var bytes = SshPasswords.Encode(password.Text);
+            try { SshPasswords.Set(PasswordTarget.From(values.Alias, values.HostName, values.User, values.Port), bytes); }
+            finally { SshPasswords.Clear(bytes); }
+        }
+    }
+
+    private void SaveRdp()
+    {
+        var old = editing?.Rdp;
+        var profile = new RdpProfile(old?.Id ?? NewId(), name.Text, host.Text, Port(port.Text, 3389), user.Text, domain.Text, TabId,
+            old?.Width ?? 0, old?.Height ?? 0, old?.Clipboard ?? true, old?.FullScreen ?? false, old?.Options);
+        new GroupFile(catalog.TabsFile).Update(groups => groups.SaveDesktop(profile, old != null));
+        if (password.Text.Length > 0) RdpPasswords.Set(profile, password.Text);
+    }
+
+    private void SaveVnc()
+    {
+        var old = editing?.Vnc;
+        string through = via.SelectedIndex > 0 ? sshAliases[via.SelectedIndex - 1] : "";
+        var profile = new VncProfile(old?.Id ?? NewId(), name.Text, host.Text, Port(port.Text, 5900), user.Text, TabId,
+            old?.Scale ?? VncProfile.FitScale, old?.ViewOnly ?? false, old?.Clipboard ?? true, old?.FullScreen ?? false, through, old?.FilesVia ?? "");
+        new GroupFile(catalog.TabsFile).Update(groups => groups.SaveVnc(profile, old != null));
+        if (password.Text.Length > 0) VncPasswords.Set(profile, password.Text);
+    }
+
+    private void Delete()
+    {
+        switch (editing.Kind)
+        {
+            case ServerKind.Ssh:
+                var file = new ConfigFile(catalog.ConfigPath);
+                var document = file.Load();
+                var connection = document.Connections().FirstOrDefault(item => item.Alias.Equals(editing.Name, StringComparison.OrdinalIgnoreCase));
+                if (connection != null) { document.Delete(connection); file.Save(document); }
+                new GroupFile(catalog.TabsFile).Update(groups => groups.Move(editing.Name, null));
+                break;
+            case ServerKind.Rdp:
+                new GroupFile(catalog.TabsFile).Update(groups => groups.Desktops.RemoveAll(item => item.Id == editing.Rdp.Id));
+                break;
+            case ServerKind.Vnc:
+                new GroupFile(catalog.TabsFile).Update(groups => groups.Vnc.RemoveAll(item => item.Id == editing.Vnc.Id));
+                break;
+        }
+    }
+}

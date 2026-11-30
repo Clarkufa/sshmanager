@@ -1,127 +1,397 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using RemoteManager.Terminal;
+using RemoteManager.Catalog;
+using RemoteManager.Ui;
+using SshManager;
 
 namespace RemoteManager;
 
-/// <summary>Prototype window: columns «Серверы» and «Сеансы», a workspace split into two terminal panels.
-/// Double-click a server to open `ssh alias` in the active panel; the status bar shows its echo time.</summary>
+/// <summary>
+/// The 2.0 main window (docs/ui-spec.md §2 and §2.0): «Серверы», «Сеансы», a workspace with the start page or one
+/// or two panels. `--ssh-dir DIR` and `--settings-dir DIR` point it at other files (tests and screenshots use demo
+/// data there, never the user's).
+/// </summary>
 public partial class MainWindow : Window
 {
-    private readonly TerminalView left = new(), right = new();
-    private TerminalView active;
+    private readonly ServerCatalog catalog;
+    private readonly ServerColumn servers;
+    private readonly SessionsColumn sessionsColumn = new();
+    private readonly StartPage start;
+    private readonly List<Session> sessions = new();
+    private readonly List<WorkspacePanel> panels = new();
+    private readonly Grid panelGrid = new() { Margin = new Thickness(8) };
+    private readonly bool customSsh;
+    private readonly StatusChecker status;
+    private WorkspacePanel active;
 
     public MainWindow() : this(Array.Empty<string>()) { }
 
     public MainWindow(string[] args)
     {
         InitializeComponent();
-        LeftFrame.Child = Panel(left);
-        RightFrame.Child = Panel(right);
-        Activate(left);
+        CoreSetup.Initialize();
+        string sshDirectory = Option(args, "--ssh-dir"), settings = Option(args, "--settings-dir");
+        customSsh = sshDirectory != null;
+        var tabs = Path.Combine(settings ?? AppPaths.SettingsFolder, "tabs.xml");
+        if (settings == null && OperatingSystem.IsLinux())
+        {
+            try { LinuxSettingsMigration.MigrateIfNeeded(AppPaths.LinuxSettingsFile, tabs); }
+            catch (Exception error) when (SshManager.Theme.IsFileError(error) || error is System.Text.Json.JsonException) { }
+        }
+        catalog = new ServerCatalog(sshDirectory ?? SshManager.Terminal.SshDirectory, tabs);
+        catalog.Load();
 
-        // Test runs never show the user's own servers (screenshots are saved): demo names only.
-        bool testing = Array.IndexOf(args, "--echo-test") >= 0;
-        Servers.ItemsSource = testing ? new List<string> { "web-prod", "db-main", "api-gateway", "office-pc", "build-server" } : ReadAliases();
-        Servers.DoubleTapped += (_, _) => { if (Servers.SelectedItem is string alias) Open(active, "ssh", new[] { alias }, alias); };
-        ThemeButton.Click += (_, _) => RequestedThemeVariant = ActualThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+        servers = new ServerColumn(catalog);
+        DockPanel.SetDock(servers, Dock.Left);
+        DockPanel.SetDock(sessionsColumn, Dock.Left);
+        Columns.Children.Insert(0, servers);
+        Columns.Children.Insert(1, sessionsColumn);
+        start = new StartPage(catalog);
 
-        // `--ssh ALIAS…` opens SSH in the left panel; otherwise a local shell, so the terminal can be tried at once.
-        int ssh = Array.IndexOf(args, "--ssh");
-        if (ssh >= 0 && ssh + 1 < args.Length) Open(left, "ssh", args[(ssh + 1)..], args[^1]); // the host is the last argument
-        else Open(left, OperatingSystem.IsWindows() ? "powershell.exe" : Environment.GetEnvironmentVariable("SHELL") ?? "/bin/sh",
-            OperatingSystem.IsWindows() ? new[] { "-NoLogo" } : Array.Empty<string>(), "локальная оболочка");
+        servers.Open += item => OpenServer(item);
+        start.Connect += item => OpenServer(item);
+        start.Files += item => StatusLeft.Text = "Файлы откроются в 2.0 на следующем этапе: " + item.Name;
+        start.AddServer += () => EditServer(null);
+        start.Edit += item => EditServer(item);
+        sessionsColumn.Show += ShowSession;
+        sessionsColumn.NewSession += () => servers.FocusSearch();
+        AddButton.Click += (_, _) => EditServer(null);
+        SettingsButton.Click += (_, _) => OpenSettings();
+        ThemeButton.Click += (_, _) => SaveTheme(ActualThemeVariant != ThemeVariant.Dark);
+        if (catalog.Groups.DarkTheme) SetTheme(true);
+        ShowWorkspace();
 
-        var status = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => UpdateStatus());
-        status.Start();
-        Closed += (_, _) => { left.Stop(); right.Stop(); };
+        status = new StatusChecker(catalog);
+        status.Updated += () => start.UpdateSummary(status.LastRound);
+        if (!args.Contains("--no-status")) Opened += (_, _) => status.CheckNow();
+        Closed += (_, _) => status.Dispose();
 
+        if (OperatingSystem.IsMacOS()) PaletteHint.Text = "⌘K";
+        palette.Dismissed += ClosePalette;
+        Overlay.Children.Add(palette);
+        SearchButton.Click += (_, _) => OpenPalette();
+        // Ctrl+K (⌘K on macOS) before the terminal sees the key.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            if (e.KeyModifiers == command && e.Key == Key.K) { if (Overlay.IsVisible) ClosePalette(); else OpenPalette(); e.Handled = true; }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        var statusLine = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => UpdateStatus());
+        statusLine.Start();
+        Closed += (_, _) => { foreach (var session in sessions) session.View.Stop(); };
+
+        // Posted: closing the window inside Opened, before the app lifetime has started, throws.
+        if (Option(args, "--save-test") is { } saveReport) Opened += (_, _) => Dispatcher.UIThread.Post(() => SaveTest(saveReport), DispatcherPriority.Background);
         int test = Array.IndexOf(args, "--echo-test");
-        if (test >= 0 && test + 1 < args.Length) Opened += async (_, _) => await EchoTest(args[test + 1]);
+        if (test >= 0 && test + 1 < args.Length)
+            Opened += async (_, _) => await EchoTest(args[test + 1]);
+        // `--screenshot PATH [--dark]`: the window as it opens, saved as PNG (with demo --ssh-dir/--settings-dir).
+        var shot = Option(args, "--screenshot");
+        // `--size WxH` (in device-independent pixels) and `--scale S`: a 1920×1080 screen at 150 % is --size 1280x720 --scale 1.5.
+        if (Option(args, "--size")?.Split('x') is [var w, var h] && double.TryParse(w, out var width) && double.TryParse(h, out var height))
+        {
+            Width = Math.Max(MinWidth, width);
+            Height = Math.Max(MinHeight, height);
+            Dialog.ScreenHeightForTest = height;
+        }
+        if (double.TryParse(Option(args, "--scale"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var scale) && scale is >= 1 and <= 3)
+            shotScale = scale;
+        if (args.Contains("--dark")) SetTheme(true);
+        if (shot != null)
+            Opened += async (_, _) =>
+            {
+                await Task.Delay(args.Contains("--no-status") ? 1500 : 4500);
+                if (Option(args, "--palette") is { } typed) { OpenPalette(); palette.TypeForTest(typed); await Task.Delay(1200); }
+                // `--dialog server|edit|rdp|settings`: the dialog alone, as it opens.
+                if (Option(args, "--dialog") is { } which)
+                {
+                    Window dialog = which switch
+                    {
+                        "settings" => new SettingsDialog(this, catalog, ActualThemeVariant == ThemeVariant.Dark),
+                        "edit" => new ServerDialog(this, catalog, catalog.Servers.First(item => item.Kind == ServerKind.Ssh)),
+                        "rdp" => new ServerDialog(this, catalog, kind: ServerKind.Rdp),
+                        _ => new ServerDialog(this, catalog),
+                    };
+                    dialog.Show(this);
+                    await Task.Delay(700);
+                    Screenshot(dialog, shot);
+                    dialog.Close();
+                    Close();
+                    return;
+                }
+                Screenshot(this, shot);
+                Close();
+            };
+        UpdateStatus();
     }
 
-    /// <summary>Types 20 characters into the left panel, records key-to-screen times, saves a screenshot, closes.</summary>
+    private static string Option(string[] args, string name)
+    {
+        int index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    private void SetTheme(bool dark)
+    {
+        RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        ThemeButton.Content = dark ? "Светлая тема" : "Тёмная тема";
+    }
+
+    /// <summary>The theme button also remembers the choice in tabs.xml (as 1.x does).</summary>
+    private void SaveTheme(bool dark)
+    {
+        SetTheme(dark);
+        try { new GroupFile(catalog.TabsFile).Update(groups => groups.DarkTheme = dark); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { StatusLeft.Text = error.Message; }
+    }
+
+    // --- dialogs ------------------------------------------------------------------------------------------
+
+    private async void EditServer(ServerItem item, ServerKind kind = ServerKind.Ssh)
+    {
+        var dialog = new ServerDialog(this, catalog, item, kind);
+        await dialog.ShowDialog(this);
+        if (dialog.Saved) Reload();
+    }
+
+    private async void OpenSettings()
+    {
+        var dialog = new SettingsDialog(this, catalog, ActualThemeVariant == ThemeVariant.Dark);
+        await dialog.ShowDialog(this);
+        if (!dialog.Saved) return;
+        SetTheme(dialog.Dark);
+        Reload();
+    }
+
+    /// <summary>After a dialog changed config or tabs.xml: read both again and redraw the columns and cards.</summary>
+    private void Reload()
+    {
+        catalog.Load();
+        servers.Refresh();
+        start.Refresh();
+        status.CheckNow();
+    }
+
+    // --- command palette (docs/ui-spec.md §2.0.4)---------------------------------------------------------
+
+    private readonly CommandPalette palette = new();
+    private IInputElement focusBeforePalette;
+
+    private void OpenPalette()
+    {
+        focusBeforePalette = FocusManager?.GetFocusedElement();
+        Overlay.IsVisible = true;
+        palette.Open(PaletteCommands());
+    }
+
+    private void ClosePalette()
+    {
+        if (!Overlay.IsVisible) return;
+        Overlay.IsVisible = false;
+        focusBeforePalette?.Focus();
+    }
+
+    private List<PaletteCommand> PaletteCommands()
+    {
+        var list = new List<PaletteCommand>();
+        foreach (var item in catalog.Servers.OrderByDescending(item => item.LastUsed).ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+            list.Add(new PaletteCommand("Серверы", item.KindLabel, item.Name, item.Address + " · " + item.StatusText, "",
+                () => OpenServer(item), () => { NewPanel(); OpenServer(item); }));
+        foreach (var session in sessions)
+            list.Add(new PaletteCommand("Открытые сеансы", session.Server.KindLabel, session.Title, session.State, "",
+                () => ShowSession(session), () => { NewPanel(); ShowSession(session); }));
+        void Action(string title, string hint, string key, Action run) => list.Add(new PaletteCommand("Действия", "›", title, hint, key, run));
+        Action("Новый сервер", "Добавить SSH, RDP или VNC", "", () => EditServer(null));
+        if (active?.Session?.Server is ServerItem current && catalog.Servers.Contains(current))
+            Action("Изменить «" + current.Name + "»", "Профиль сервера активной панели", "", () => EditServer(current));
+        Action("Настройки", "Тема, терминал, поведение", "", OpenSettings);
+        if (panels.Count == 1) Action("Разделить окно", "Вторая панель справа", "", () => { NewPanel(); ShowWorkspace(); });
+        if (panels.Count > 0) Action("Закрыть панель", "Активная панель", "", () => ClosePanel(active));
+        Action(ActualThemeVariant == ThemeVariant.Dark ? "Светлая тема" : "Тёмная тема", "Оформление окна", "", () => SaveTheme(ActualThemeVariant != ThemeVariant.Dark));
+        Action("Проверить доступность", "Опросить серверы сейчас", "", () => status.CheckNow());
+        Action("Найти в списке серверов", "Поле поиска в колонке «Серверы»", "", () => servers.FocusSearch());
+        return list;
+    }
+
+    private void NewPanel()
+    {
+        if (panels.Count < 2) Activate(AddPanel());
+    }
+
+    // --- sessions and panels ------------------------------------------------------------------------------
+
+    private void OpenServer(ServerItem item)
+    {
+        if (item.Kind != ServerKind.Ssh)
+        {
+            StatusLeft.Text = "Рабочие столы RDP и VNC подключаются в 2.0 на следующем этапе: " + item.Name;
+            return;
+        }
+        int same = sessions.Count(session => ReferenceEquals(session.Server, item));
+        var opened = new Session(item, same == 0 ? item.Name : item.Name + " #" + (same + 1));
+        var arguments = customSsh ? new[] { "-F", catalog.ConfigPath, item.Name } : new[] { item.Name };
+        try { opened.View.Start(SshManager.Terminal.SshExecutable(), arguments, opened.Title); }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
+        {
+            StatusLeft.Text = error.Message;
+            return;
+        }
+        opened.View.Exited += () => { RefreshSessions(); foreach (var panel in panels) if (panel.Session == opened) panel.Show(opened); };
+        sessions.Add(opened);
+        catalog.RecordRecent(item);
+        servers.Refresh();
+        ShowSession(opened);
+    }
+
+    private void ShowSession(Session session)
+    {
+        if (panels.Count == 0) AddPanel();
+        active.Show(session);
+        ShowWorkspace();
+        RefreshSessions();
+        session.View.Focus();
+    }
+
+    private WorkspacePanel AddPanel()
+    {
+        var panel = new WorkspacePanel();
+        panel.Activated += Activate;
+        panel.Split += _ => { if (panels.Count < 2) Activate(AddPanel()); ShowWorkspace(); };
+        panel.Closed += ClosePanel;
+        panels.Add(panel);
+        Activate(panel);
+        return panel;
+    }
+
+    private void ClosePanel(WorkspacePanel panel)
+    {
+        panel.Show(null);
+        panels.Remove(panel);
+        if (ReferenceEquals(active, panel)) active = panels.LastOrDefault();
+        if (active != null) Activate(active);
+        ShowWorkspace();
+        RefreshSessions();
+    }
+
+    private void Activate(WorkspacePanel panel)
+    {
+        active = panel;
+        foreach (var each in panels) each.SetActive(ReferenceEquals(each, panel));
+        RefreshSessions();
+    }
+
+    private void ShowWorkspace()
+    {
+        if (panels.Count == 0)
+        {
+            start.Refresh();
+            Workspace.Child = start;
+            return;
+        }
+        panelGrid.Children.Clear();
+        panelGrid.ColumnDefinitions.Clear();
+        for (int i = 0; i < panels.Count; i++)
+        {
+            if (i > 0)
+            {
+                panelGrid.ColumnDefinitions.Add(new ColumnDefinition(8, GridUnitType.Pixel));
+                var splitter = new GridSplitter { Background = Avalonia.Media.Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
+                Grid.SetColumn(splitter, panelGrid.ColumnDefinitions.Count - 1);
+                panelGrid.Children.Add(splitter);
+            }
+            panelGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            Grid.SetColumn(panels[i], panelGrid.ColumnDefinitions.Count - 1);
+            panelGrid.Children.Add(panels[i]);
+        }
+        Workspace.Child = panelGrid;
+    }
+
+    private void RefreshSessions() => sessionsColumn.Refresh(sessions, active?.Session);
+
+    private void UpdateStatus()
+    {
+        var view = active?.Session?.View;
+        StatusLeft.Text = StatusLeft.Text is { Length: > 0 } text && !text.StartsWith(catalog.ConfigPath) && !text.StartsWith("~") ? text : catalog.ConfigPath;
+        StatusRight.Text = $"Подключений: {catalog.Servers.Count}" + (view?.LastEchoMilliseconds > 0 ? $" · эхо {view.LastEchoMilliseconds:0} мс" : "") + " · 2.0";
+    }
+
+    // --- `--save-test REPORT`: add, rename and delete servers through the dialogs (on copies of the demo data) --
+
+    private void SaveTest(string output)
+    {
+        var lines = new List<string>();
+        void Check(string what, bool ok) => lines.Add((ok ? "ok   " : "FAIL ") + what);
+        ServerItem Find(ServerKind kind, string name) { Reload(); return catalog.Servers.FirstOrDefault(item => item.Kind == kind && item.Name == name); }
+        try
+        {
+            Check("add ssh", new ServerDialog(this, catalog).SubmitForTest("test-added", "10.9.9.9", "2200", "tester", 1) is null);
+            var added = Find(ServerKind.Ssh, "test-added");
+            Check("ssh in config with tab", added is { Host: "10.9.9.9", Port: 2200, User: "tester" } && added.TabId == catalog.Groups.Items[0].Id);
+            Check("rename ssh", new ServerDialog(this, catalog, added).SubmitForTest("test-renamed", "10.9.9.9", "", "tester", 0) is null);
+            var renamed = Find(ServerKind.Ssh, "test-renamed");
+            Check("renamed: port 22, no tab, old alias gone", renamed is { Port: 22, TabId: null } && catalog.Servers.All(item => item.Name != "test-added"));
+            var bad = new ServerDialog(this, catalog).SubmitForTest("bad alias", "host", "", "", 0);
+            Check("invalid alias refused: " + bad, bad != null);
+            Check("add rdp", new ServerDialog(this, catalog, kind: ServerKind.Rdp).SubmitForTest("Тестовый RDP", "10.1.1.1", "", "user", 2) is null);
+            var desktop = Find(ServerKind.Rdp, "Тестовый RDP");
+            Check("rdp: port 3389, second tab", desktop is { Port: 3389 } && desktop.TabId == catalog.Groups.Items[1].Id);
+            int bastion = catalog.Servers.Where(item => item.Kind == ServerKind.Ssh).Select(item => item.Name).ToList().IndexOf("bastion") + 1;
+            Check("add vnc via bastion", new ServerDialog(this, catalog, kind: ServerKind.Vnc).SubmitForTest("Тестовый VNC", "10.2.2.2", "5901", "", 0, bastion) is null);
+            var vnc = Find(ServerKind.Vnc, "Тестовый VNC");
+            Check("vnc: via bastion, not probed", vnc is { Port: 5901, Probe: false } && vnc.Vnc.Via == "bastion");
+            new ServerDialog(this, catalog, desktop).DeleteForTest();
+            new ServerDialog(this, catalog, vnc).DeleteForTest();
+            new ServerDialog(this, catalog, renamed).DeleteForTest();
+            Reload();
+            Check("deleted all three", catalog.Servers.All(item => !item.Name.StartsWith("Тестовый") && item.Name != "test-renamed"));
+        }
+        catch (Exception error) { lines.Add("FAIL exception " + error); }
+        File.WriteAllLines(output, lines);
+        Close();
+    }
+
+    // --- `--echo-test REPORT`: a local shell, 20 keystrokes, key-to-screen times and a screenshot ---------
+
     private async Task EchoTest(string output)
     {
-        await Task.Delay(2500); // the shell prints its prompt first
+        var local = new ServerItem { Kind = ServerKind.Ssh, Name = "локальная оболочка", Host = "localhost", Port = 22, Probe = false };
+        var shell = new Session(local, local.Name);
+        shell.View.Start(OperatingSystem.IsWindows() ? "powershell.exe" : Environment.GetEnvironmentVariable("SHELL") ?? "/bin/sh",
+            OperatingSystem.IsWindows() ? new[] { "-NoLogo" } : Array.Empty<string>(), local.Name);
+        sessions.Add(shell);
+        ShowSession(shell);
+        await Task.Delay(2500);
         var times = new List<double>();
         for (int i = 0; i < 20; i++)
         {
-            left.TypeForTest(i % 2 == 0 ? "a" : "\u007f");
+            shell.View.TypeForTest(i % 2 == 0 ? "a" : "\u007f");
             var waited = DateTime.UtcNow;
-            while (left.LastEchoMilliseconds == 0 && DateTime.UtcNow - waited < TimeSpan.FromSeconds(1)) await Task.Delay(1);
-            if (left.LastEchoMilliseconds > 0) times.Add(left.LastEchoMilliseconds);
+            while (shell.View.LastEchoMilliseconds == 0 && DateTime.UtcNow - waited < TimeSpan.FromSeconds(1)) await Task.Delay(1);
+            if (shell.View.LastEchoMilliseconds > 0) times.Add(shell.View.LastEchoMilliseconds);
             await Task.Delay(60);
         }
         times.Sort();
         string report = times.Count == 0 ? "no echo measured"
             : $"echo ms: median {times[times.Count / 2]:0.0}, p90 {times[(int)(times.Count * 0.9) - 1]:0.0}, max {times[^1]:0.0}, n {times.Count}";
-        UpdateStatus();
         await Task.Delay(300);
-        var size = new PixelSize((int)Bounds.Width, (int)Bounds.Height);
-        using (var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(size))
-        {
-            bitmap.Render(this);
-            bitmap.Save(Path.ChangeExtension(output, ".png"));
-        }
+        Screenshot(Path.ChangeExtension(output, ".png"));
         File.WriteAllText(output, report + Environment.NewLine);
         Close();
     }
 
-    private Control Panel(TerminalView view)
-    {
-        view.GotFocus += (_, _) => Activate(view);
-        return view;
-    }
+    /// <summary>`--scale S` renders screenshots at S × 96 dpi (1.25, 1.5, 2 for the scaling checks).</summary>
+    private double shotScale = 1;
 
-    private void Activate(TerminalView view)
-    {
-        active = view;
-        LeftFrame.Classes.Set("active", view == left);
-        RightFrame.Classes.Set("active", view == right);
-    }
+    internal void Screenshot(string path) => Screenshot(this, path);
 
-    private void Open(TerminalView view, string program, IReadOnlyList<string> arguments, string title)
+    private void Screenshot(Window window, string path)
     {
-        try
-        {
-            view.Start(program, arguments, title);
-            view.Exited += RefreshSessions;
-            view.Focus();
-        }
-        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or FileNotFoundException)
-        {
-            StatusLeft.Text = error.Message;
-        }
-        RefreshSessions();
-    }
-
-    private void RefreshSessions()
-    {
-        var items = new[] { left, right }.Where(view => view.Title.Length > 0)
-            .Select(view => view.Title + (view.IsRunning ? " · подключён" : " · завершён")).ToList();
-        Sessions.ItemsSource = items;
-        SessionsTitle.Text = "СЕАНСЫ · " + items.Count;
-    }
-
-    private void UpdateStatus()
-    {
-        StatusLeft.Text = active.Title.Length == 0 ? "Дважды щёлкните сервер, чтобы открыть его в активной панели" : active.Title;
-        StatusRight.Text = active.LastEchoMilliseconds > 0 ? $"Эхо: {active.LastEchoMilliseconds:0} мс · 2.0 прототип" : "2.0 прототип";
-    }
-
-    /// <summary>Plain `Host` aliases of ~/.ssh/config (no patterns) — enough for the prototype.</summary>
-    private static List<string> ReadAliases()
-    {
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "config");
-        if (!File.Exists(path)) return new List<string>();
-        return File.ReadLines(path).Select(line => line.Trim())
-            .Where(line => line.StartsWith("Host ", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(line => line[5..].Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            .Where(alias => alias.IndexOfAny(new[] { '*', '?', '!' }) < 0)
-            .Distinct().ToList();
+        var size = new PixelSize((int)Math.Round(window.Bounds.Width * shotScale), (int)Math.Round(window.Bounds.Height * shotScale));
+        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96 * shotScale, 96 * shotScale));
+        bitmap.Render(window);
+        bitmap.Save(path);
     }
 }

@@ -1,0 +1,21 @@
+# Demo servers for screenshots and tests of Remote Manager 2.0 (example addresses only).
+Host web-prod
+    HostName 10.0.4.21
+    User deploy
+
+Host db-main
+    HostName 10.0.4.30
+    User postgres
+
+Host api-gateway
+    HostName 10.0.4.40
+    User admin
+
+Host stage-web
+    HostName 10.9.0.5
+    User deploy
+    ProxyJump bastion
+
+Host bastion
+    HostName 192.0.2.10
+    User jump

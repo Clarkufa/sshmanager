@@ -21,6 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\RemoteManager.Core\RemoteManager.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\ThirdParty\VtNetCore\**\*.cs" LinkBase="ThirdParty\VtNetCore" />
     <!-- Drives the Windows console itself; Remote Manager draws its own terminal. -->
     <Compile Remove="..\ThirdParty\VtNetCore\VirtualTerminal\ConsoleTerminal.cs" />

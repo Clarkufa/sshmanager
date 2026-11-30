@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Demo settings for screenshots and tests of Remote Manager 2.0 (example data only). -->
+<tabs>
+  <favorite key="ssh:web-prod" />
+  <favorite key="rdp:11111111111111111111111111111111" />
+  <recent key="ssh:web-prod" at="1795990000" />
+  <recent key="rdp:11111111111111111111111111111111" at="1795900000" />
+  <recent key="ssh:db-main" at="1795700000" />
+  <tab id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" name="Продакшн" color="blue">
+    <host alias="web-prod" />
+    <host alias="db-main" />
+    <host alias="api-gateway" />
+  </tab>
+  <tab id="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" name="Тестовые" color="purple">
+    <host alias="stage-web" />
+  </tab>
+  <rdp id="11111111111111111111111111111111" name="office-pc" host="10.1.2.3" port="3389" user="ivan" domain="" group="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" clipboard="1" />
+  <rdp id="22222222222222222222222222222222" name="qa-win" host="10.9.0.8" port="3389" user="tester" domain="" group="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" />
+  <vnc id="44444444444444444444444444444444" name="build-server" host="build.example.com" port="5901" user="" group="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" scale="fit" clipboard="1" via="bastion" />
+</tabs>
