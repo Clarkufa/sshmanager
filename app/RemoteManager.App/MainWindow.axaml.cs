@@ -31,7 +31,7 @@ public partial class MainWindow : Window
 
         // `--ssh ALIAS…` opens SSH in the left panel; otherwise a local shell, so the terminal can be tried at once.
         int ssh = Array.IndexOf(args, "--ssh");
-        if (ssh >= 0 && ssh + 1 < args.Length) Open(left, "ssh", args[(ssh + 1)..], args[ssh + 1]);
+        if (ssh >= 0 && ssh + 1 < args.Length) Open(left, "ssh", args[(ssh + 1)..], args[^1]); // the host is the last argument
         else Open(left, OperatingSystem.IsWindows() ? "powershell.exe" : Environment.GetEnvironmentVariable("SHELL") ?? "/bin/sh",
             OperatingSystem.IsWindows() ? new[] { "-NoLogo" } : Array.Empty<string>(), "локальная оболочка");
 
