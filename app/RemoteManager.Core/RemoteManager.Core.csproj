@@ -35,6 +35,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="RemoteManager.Core.Tests" />
+    <InternalsVisibleTo Include="RemoteManager" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Windows ACLs for restored SSH key files (BackupRestore). -->
     <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
   </ItemGroup>

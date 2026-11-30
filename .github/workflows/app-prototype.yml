@@ -5,7 +5,7 @@ name: Remote Manager 2.0 prototype
 on:
   workflow_dispatch:
   push:
-    paths: ['app/**', '.github/workflows/app-prototype.yml']
+    paths: ['app/**', 'src/**', '.github/workflows/app-prototype.yml']
 
 permissions:
   contents: read
@@ -33,6 +33,9 @@ jobs:
       - name: Build
         shell: bash
         run: dotnet build app/RemoteManager.App -c Release
+      - name: Core tests
+        shell: bash
+        run: dotnet test app/RemoteManager.Core.Tests -c Release --logger "console;verbosity=normal"
       - name: PTY self-test
         shell: bash
         run: |
