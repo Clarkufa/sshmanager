@@ -58,8 +58,18 @@ namespace SshManager
 
         public static void RequireRegularPath(string path)
         {
+#if NET
+            // Remote Manager 2.0 on Linux and macOS: system links above the home folder (macOS /var → /private/var,
+            // a /home on another disk) are normal there; links inside the home folder still stop the backup.
+            string stop = Path.DirectorySeparatorChar == '/'
+                ? Path.GetDirectoryName(Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).TrimEnd('/'))
+                : null;
+#endif
             for (var current = path; !String.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
             {
+#if NET
+                if (stop != null && !current.StartsWith(stop + "/", StringComparison.Ordinal)) break;
+#endif
                 FileAttributes attributes;
                 if (TryAttributes(current, out attributes) && (attributes & FileAttributes.ReparsePoint) != 0)
                     throw new IOException("Резервное копирование не обрабатывает ссылки и точки подключения: «" + current + "».");

@@ -9,7 +9,8 @@ namespace SshManager.Tests;
 /// </summary>
 public class BackupTests : IDisposable
 {
-    private readonly string home = Path.Combine(Path.GetTempPath(), "rm-backup-" + Guid.NewGuid().ToString("N"));
+    // Inside the user's home folder, as ~/.ssh is (the backup refuses links there; macOS temp is under the /var link).
+    private readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".rm-backup-test-" + Guid.NewGuid().ToString("N"));
     private string Ssh => Path.Combine(home, ".ssh");
     private string Tabs => Path.Combine(home, "settings", "tabs.xml");
 
