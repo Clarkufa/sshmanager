@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="RemoteManager.MainWindow"
-        Title="Remote Manager 2.0"
+        Title="Remote Manager"
         Width="1440" Height="900" MinWidth="900" MinHeight="560"
         Background="{DynamicResource Bg}"
         FontFamily="{StaticResource InterFont}" FontSize="14">

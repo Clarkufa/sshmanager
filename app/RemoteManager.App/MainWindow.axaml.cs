@@ -569,6 +569,11 @@ public partial class MainWindow : Window
 
     private void RefreshSessions() => sessionsColumn.Refresh(sessions, active?.Session);
 
+    /// <summary>The version the build was published with (-p:Version=2.0.0-beta.1), without the commit suffix.</summary>
+    internal static readonly string AppVersion =
+        (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(MainWindow).Assembly)?.InformationalVersion ?? "2.0")
+        .Split('+')[0];
+
     private void UpdateStatus()
     {
         foreach (var waiting in sessions.Where(session => session.ReconnectAt != null).ToList())
@@ -576,7 +581,7 @@ public partial class MainWindow : Window
             else SessionChanged(waiting);
         var view = active?.Session?.View;
         StatusLeft.Text = StatusLeft.Text is { Length: > 0 } text && !text.StartsWith(catalog.ConfigPath) && !text.StartsWith("~") ? text : catalog.ConfigPath;
-        StatusRight.Text = $"Подключений: {catalog.Servers.Count}" + (view?.LastEchoMilliseconds > 0 ? $" · эхо {view.LastEchoMilliseconds:0} мс" : "") + " · 2.0";
+        StatusRight.Text = $"Подключений: {catalog.Servers.Count}" + (view?.LastEchoMilliseconds > 0 ? $" · эхо {view.LastEchoMilliseconds:0} мс" : "") + " · " + AppVersion;
     }
 
     // --- `--save-test REPORT`: add, rename and delete servers through the dialogs (on copies of the demo data) --

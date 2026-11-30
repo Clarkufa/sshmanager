@@ -1,0 +1,185 @@
+name: Publish Remote Manager 2.0
+
+# Pushing a tag v2.X.Y[-beta.N] builds the 2.0 app (app/) for Windows, Linux and macOS and publishes a GitHub
+# release with the notes in docs/releases/<version>.md. Betas are pre-releases, so the 1.x updater never offers them
+# (it reads /releases/latest). The 1.x workflow (release.yml) only takes plain vX.Y.Z tags. Run it by hand with a tag
+# name to build and check everything without publishing.
+on:
+  push:
+    tags: ['v2.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to check, such as v2.0.0-beta.1 (nothing is published)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version and notes
+        id: version
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        shell: bash
+        run: |
+          set -eu
+          case "$TAG" in v2.[0-9]*.[0-9]*) ;; *) echo "Tag $TAG is not v2.X.Y[-beta.N]"; exit 1 ;; esac
+          version="${TAG#v}"
+          test -s "docs/releases/$version.md" || { echo "docs/releases/$version.md is missing"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            rid: win-x64
+            asset: windows-x64.zip
+          - os: ubuntu-24.04
+            rid: linux-x64
+            asset: linux-x64.tar.gz
+          - os: macos-15
+            rid: osx-arm64
+            asset: macos-arm64.zip
+          - os: macos-15
+            rid: osx-x64
+            asset: macos-x64.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      # Windows: the FreeRDP worker of the embedded RDP desktop, rebuilt only when native/rdp or Visual Studio changes.
+      - name: Visual Studio version
+        if: runner.os == 'Windows'
+        id: studio
+        shell: pwsh
+        run: |
+          $version = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationVersion
+          "major=$(([version]$version).Major)" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.os == 'Windows'
+        with:
+          path: build/freerdp-deps/worker-cache
+          key: rdp-workers-vs${{ steps.studio.outputs.major }}-${{ hashFiles('native/rdp/**') }}
+      - name: FreeRDP worker
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $rdp = ./native/rdp/build.ps1 -BuildDirectory build/freerdp-deps
+          "RDP_X64=$($rdp.Executables.x64)" >> $env:GITHUB_ENV
+          "RDP_X86=$($rdp.Executables.x86)" >> $env:GITHUB_ENV
+          "RDP_LICENSES=$($rdp.Licenses)" >> $env:GITHUB_ENV
+      - name: Core tests
+        shell: bash
+        run: dotnet test app/RemoteManager.Core.Tests -c Release
+      - name: Publish
+        shell: bash
+        run: |
+          set -e
+          extra=""
+          if [ "$RUNNER_OS" = "Windows" ]; then extra="-p:RdpWorkerX64=$RDP_X64 -p:RdpWorkerX86=$RDP_X86 -p:RdpLicenses=$RDP_LICENSES"; fi
+          dotnet publish app/RemoteManager.App -c Release -r ${{ matrix.rid }} --self-contained \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+            -p:Version=$VERSION $extra -o build/app
+          ls -la build/app
+      - name: Self-test
+        if: matrix.rid != 'osx-x64'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then build/app/RemoteManager.exe --pty-selftest | cat; else build/app/RemoteManager --pty-selftest; fi
+      - name: Package
+        shell: bash
+        run: |
+          set -e
+          mkdir -p build/pkg
+          name="RemoteManager-$VERSION-${{ matrix.asset }}"
+          case "${{ matrix.rid }}" in
+            win-x64)
+              mkdir -p "build/stage/Remote Manager 2.0"
+              cp build/app/RemoteManager.exe LICENSE "build/stage/Remote Manager 2.0/"
+              (cd build/stage && 7z a -tzip "../pkg/$name" "Remote Manager 2.0" >/dev/null) ;;
+            linux-x64)
+              folder="remote-manager-$VERSION"
+              mkdir -p "build/stage/$folder"
+              cp build/app/RemoteManager build/app/rm-pty-helper LICENSE "build/stage/$folder/"
+              chmod +x "build/stage/$folder/RemoteManager" "build/stage/$folder/rm-pty-helper"
+              tar -C build/stage -czf "build/pkg/$name" "$folder" ;;
+            osx-*)
+              app="build/stage/Remote Manager 2.0.app"
+              mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+              cp build/app/RemoteManager build/app/rm-pty-helper "$app/Contents/MacOS/"
+              cp LICENSE "$app/Contents/Resources/"
+              short="${VERSION%%-*}"
+              cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>RemoteManager</string>
+            <key>CFBundleIdentifier</key><string>io.github.clarkufa.RemoteManager2</string>
+            <key>CFBundleName</key><string>Remote Manager 2.0</string>
+            <key>CFBundleDisplayName</key><string>Remote Manager 2.0</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$short</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+              sed -i '' 's/^          //' "$app/Contents/Info.plist"
+              codesign --force --deep --sign - "$app"
+              (cd build/stage && ditto -c -k --keepParent "Remote Manager 2.0.app" "../pkg/$name") ;;
+          esac
+          ls -la build/pkg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.rid }}
+          path: build/pkg/*
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: build/packages
+          pattern: package-*
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -e
+          ls -la build/packages
+          flag=""
+          if [ "$PRERELEASE" = "true" ]; then flag="--prerelease"; fi
+          gh release create "v$VERSION" build/packages/* --repo "$GITHUB_REPOSITORY" --verify-tag $flag \
+            --title "Remote Manager $VERSION" --notes-file "docs/releases/$VERSION.md"
