@@ -191,7 +191,7 @@ if (Want 'dialogs') {
     $d = New 'ConnectionDialog' @($ssh.FullName, $connections[0], $true, $null, $null); Show-Form $d; Snap $d 'dlg-connection-edit'; $d.Dispose()
     $d = New 'RdpDialog' @($null, $null, $false, $null); Show-Form $d; Snap $d 'dlg-rdp-new'; $d.Dispose()
     $d = New 'RdpDialog' @($profiles[0], $null, $true, $null); Show-Form $d; Snap $d 'dlg-rdp-edit'; $d.Dispose()
-    $d = New 'RdpLogonDialog' @($profiles[0]); Show-Form $d; Snap $d 'dlg-rdp-logon'; $d.Dispose()
+    $d = New 'RdpLogonDialog' @($profiles[0].Name, $profiles[0].Address, $profiles[0].Account, $true); Show-Form $d; Snap $d 'dlg-rdp-logon'; $d.Dispose()
     $d = New 'GroupDialog' @($null, $null); Show-Form $d; Snap $d 'dlg-tab'; $d.Dispose()
     $typed = [Array]::CreateInstance((T 'Connection'), $connections.Count); for ($i = 0; $i -lt $connections.Count; $i++) { $typed[$i] = $connections[$i] }
     $d = New 'ServerPickerDialog' @($typed, $groups, (Kind 'Ssh')); Show-Form $d; Snap $d 'dlg-picker'; $d.Dispose()

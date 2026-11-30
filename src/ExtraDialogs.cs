@@ -114,9 +114,13 @@ namespace SshManager
             if (openKnownHosts != null)
             {
                 var knownHosts = Theme.Button("Известные хосты…", 176, glyph: Glyph.Key);
-                knownHosts.Anchor = AnchorStyles.Left;
                 knownHosts.Click += (sender, args) => openKnownHosts();
-                AddRow(null, knownHosts, 40);
+                knownHosts.Margin = new Padding(0, 3, 0, 0);
+                // Inside a flow panel like the dialog buttons: a TableLayoutPanel cell scaled the left-anchored
+                // button down to a sliver at 125% and more.
+                var holder = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+                holder.Controls.Add(knownHosts);
+                AddRow(null, holder, 40); // 40 keeps it in the value column, under the check boxes
             }
             Finish();
         }
@@ -188,7 +192,7 @@ namespace SshManager
             list = new ListView { Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true,
                 HeaderStyle = ColumnHeaderStyle.Nonclickable, BorderStyle = BorderStyle.None, AccessibleName = "Найденные подключения",
                 BackColor = Theme.Surface, ForeColor = Theme.Ink };
-            list.Columns.Add("Протокол", 80);
+            list.Columns.Add("Протокол", 96);
             list.Columns.Add("Название", 170);
             list.Columns.Add("Адрес", 250);
             list.Columns.Add("Источник", 110);

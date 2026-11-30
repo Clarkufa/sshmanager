@@ -158,7 +158,7 @@ namespace SshManager
             FormBorderStyle = FormBorderStyle.FixedDialog;
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(460, creating ? 221 : 133);
+            ClientSize = new Size(460, creating ? 245 : 133);
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(20, 14, 20, 12) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -168,9 +168,10 @@ namespace SshManager
             if (creating)
             {
                 int row = layout.RowStyles.Count;
-                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+                // Wraps to two lines at 125% and more: the row grows with the text instead of cutting it.
+                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 layout.Controls.Add(new Label { Text = "Защищённая копия включает сохранённые пароли SSH, RDP и VNC.",
-                    AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0) }, 0, row);
+                    AutoSize = true, MaximumSize = new Size(420, 0), ForeColor = Theme.Muted, Margin = new Padding(0, 0, 0, 6) }, 0, row);
             }
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
             var submit = Theme.Button(creating ? "Сохранить" : "Продолжить", 116, true);
