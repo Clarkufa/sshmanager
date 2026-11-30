@@ -129,14 +129,11 @@ namespace SshManager
             if (state == FormWindowState.Maximized) form.WindowState = state;
         }
 
+        /// <summary>«Свернуть» keeps the window on the taskbar; only «Закрыть» hides it to the tray (OnClosing).</summary>
         private void OnResize(object sender, EventArgs args)
         {
-            if (restoring) return;
-            if (window.WindowState == FormWindowState.Minimized)
-            {
-                if (notification.EnsureRegistered()) window.Hide();
-            }
-            else restoreState = window.WindowState;
+            if (restoring || window.WindowState == FormWindowState.Minimized) return;
+            restoreState = window.WindowState;
         }
 
         private void OnClosing(object sender, FormClosingEventArgs args)
