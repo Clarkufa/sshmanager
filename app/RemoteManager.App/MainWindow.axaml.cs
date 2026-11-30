@@ -79,6 +79,9 @@ public partial class MainWindow : Window
         {
             var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
             if (e.KeyModifiers == command && e.Key == Key.K) { if (Overlay.IsVisible) ClosePalette(); else OpenPalette(); e.Handled = true; }
+            // Ctrl+Alt+Enter: a desktop panel in or out of full screen (as in 1.x).
+            else if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Alt) && e.Key == Key.Enter && (fullScreen ?? active) is { Session.Body: IDesktopView } desktopPanel)
+            { ToggleFullScreen(desktopPanel); e.Handled = true; }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var statusLine = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => UpdateStatus());
         statusLine.Start();
@@ -306,11 +309,8 @@ public partial class MainWindow : Window
 
     private void OpenServer(ServerItem item)
     {
-        if (item.Kind != ServerKind.Ssh)
-        {
-            StatusLeft.Text = "Рабочие столы RDP и VNC подключаются в 2.0 на следующем этапе: " + item.Name;
-            return;
-        }
+        if (item.Kind == ServerKind.Vnc) { OpenVnc(item); return; }
+        if (item.Kind == ServerKind.Rdp) { OpenRdp(item); return; }
         int same = sessions.Count(session => ReferenceEquals(session.Server, item));
         var opened = new Session(item, same == 0 ? item.Name : item.Name + " #" + (same + 1));
         if (!StartSsh(opened)) return;
@@ -366,11 +366,24 @@ public partial class MainWindow : Window
 
     /// <summary>A lost connection reconnects by itself in 5 s when the setting is on and the session had been up for a while
     /// (a server refusing at once would otherwise loop).</summary>
-    /// <summary>«Файлы» of an SSH server as a session of its own (in a second panel when asked).</summary>
-    private FilesView OpenFiles(ServerItem item, bool newPanel = false)
+    /// <summary>«Файлы» as a session of its own (in a second panel when asked): SFTP for SSH servers, TightVNC file
+    /// transfer for a connected VNC desktop.</summary>
+    private FilesView OpenFiles(ServerItem item, bool newPanel = false, Desktop.VncView desktop = null)
     {
-        if (item.Kind != ServerKind.Ssh || item.Ssh == null) { StatusLeft.Text = "Файлы доступны для SSH-серверов."; return null; }
-        var files = new FilesView(item, customSsh ? catalog.ConfigPath : null);
+        FilesView files;
+        if (item.Kind == ServerKind.Vnc && desktop is { Ready: true })
+        {
+            var profile = item.Vnc;
+            string password = desktop.Password;
+            files = new FilesView(item, () => new TightVncFiles(profile, password), "TVNC");
+        }
+        else if (item.Kind == ServerKind.Ssh && item.Ssh != null)
+        {
+            var target = PasswordTarget.From(item.Ssh);
+            string config = customSsh ? catalog.ConfigPath : null;
+            files = new FilesView(item, () => new SftpClient(item.Name, target, config), "SFTP");
+        }
+        else { StatusLeft.Text = item.Kind == ServerKind.Vnc ? "Сначала подключитесь к рабочему столу VNC." : "Файлы доступны для SSH и VNC."; return null; }
         var opened = new Session(item, item.Name + " · файлы", files);
         opened.Reconnect = () => { opened.ReconnectAt = null; files.Connect(); SessionChanged(opened); };
         files.Exited += () => SessionEnded(opened);
@@ -380,6 +393,86 @@ public partial class MainWindow : Window
         if (newPanel) NewPanel();
         ShowSession(opened);
         return files;
+    }
+
+    // --- full screen for a desktop panel: only that panel, the window over the whole screen ------------------
+
+    private WorkspacePanel fullScreen;
+    private WindowState stateBefore;
+
+    private void ToggleFullScreen(WorkspacePanel panel)
+    {
+        bool enter = fullScreen == null;
+        fullScreen = enter ? panel : null;
+        if (enter) stateBefore = WindowState;
+        WindowState = enter ? WindowState.FullScreen : stateBefore;
+        Header.IsVisible = StatusBar.IsVisible = servers.IsVisible = sessionsColumn.IsVisible = !enter;
+        foreach (var each in panels) each.IsVisible = !enter || ReferenceEquals(each, panel);
+        panelGrid.Margin = new Thickness(enter ? 0 : 8);
+        panel.SetFullScreen(enter);
+        panel.Session?.Content.Focus();
+    }
+
+    /// <summary>Live tests only: accept the bench's self-signed RDP certificate without asking.</summary>
+    private bool trustCertificatesForTest;
+
+    /// <summary>An RDP desktop: embedded on Windows (FreeRDP worker), FreeRDP's own window elsewhere.</summary>
+    private ISessionView OpenRdp(ServerItem item, bool newPanel = false)
+    {
+        Func<string, string, string, Task<(string User, string Domain, string Password)?>> login =
+            (name, address, user) => RdpLogonDialog.Ask(this, name, address, user, item.Rdp.Domain);
+        ISessionView body;
+        Action connect;
+        if (OperatingSystem.IsWindows())
+        {
+            var view = new Desktop.RdpView(item)
+            {
+                AskLogin = login,
+                ConfirmCertificate = async (title, details) => trustCertificatesForTest ||
+                    await AskDialog.Show(this, title, details + "\n\nПродолжить один раз?", "Продолжить", "Отмена") == 0,
+            };
+            body = view;
+            connect = view.Connect;
+        }
+        else
+        {
+            var external = new Desktop.ExternalRdp(item) { AskLogin = login };
+            body = external;
+            connect = external.Connect;
+        }
+        int same = sessions.Count(session => ReferenceEquals(session.Server, item));
+        var opened = new Session(item, same == 0 ? item.Name : item.Name + " #" + (same + 1), body);
+        opened.Reconnect = () => { opened.ReconnectAt = null; connect(); SessionChanged(opened); };
+        body.Exited += () => SessionEnded(opened);
+        if (body is Desktop.RdpView rdp) rdp.Connected += () => SessionChanged(opened);
+        sessions.Add(opened);
+        catalog.RecordRecent(item);
+        servers.Refresh();
+        if (newPanel) NewPanel();
+        ShowSession(opened);
+        connect();
+        return body;
+    }
+
+    /// <summary>A VNC desktop in a panel (through the SSH tunnel when the profile says so).</summary>
+    private Desktop.VncView OpenVnc(ServerItem item, bool newPanel = false)
+    {
+        var view = new Desktop.VncView(item, customSsh ? catalog.ConfigPath : null)
+        {
+            AskPassword = () => AskDialog.Input(this, "Пароль VNC", "Пароль для «" + item.Name + "». Сохранить его можно в окне сервера.", "", "Подключиться", secret: true),
+        };
+        int same = sessions.Count(session => ReferenceEquals(session.Server, item));
+        var opened = new Session(item, same == 0 ? item.Name : item.Name + " #" + (same + 1), view);
+        opened.Reconnect = () => { opened.ReconnectAt = null; view.Connect(); SessionChanged(opened); };
+        view.Exited += () => SessionEnded(opened);
+        view.Connected += () => SessionChanged(opened);
+        sessions.Add(opened);
+        catalog.RecordRecent(item);
+        servers.Refresh();
+        if (newPanel) NewPanel();
+        ShowSession(opened);
+        view.Connect();
+        return view;
     }
 
     private void SessionEnded(Session session)
@@ -398,6 +491,7 @@ public partial class MainWindow : Window
 
     private void CloseSession(Session session)
     {
+        if (fullScreen?.Session == session) ToggleFullScreen(fullScreen);
         session.ReconnectAt = null;
         session.Body.Stop();
         sessions.Remove(session);
@@ -421,7 +515,8 @@ public partial class MainWindow : Window
         panel.Split += _ => { if (panels.Count < 2) Activate(AddPanel()); ShowWorkspace(); };
         panel.Closed += ClosePanel;
         panel.CloseSession += CloseSession;
-        panel.Files += session => OpenFiles(session.Server, newPanel: true);
+        panel.Files += session => OpenFiles(session.Server, newPanel: true, desktop: session.Body as Desktop.VncView);
+        panel.FullScreen += ToggleFullScreen;
         panel.Commands += (owner, anchor) => { Activate(owner); CommandsMenu().ShowAt(anchor); };
         panels.Add(panel);
         Activate(panel);
@@ -430,6 +525,7 @@ public partial class MainWindow : Window
 
     private void ClosePanel(WorkspacePanel panel)
     {
+        if (fullScreen != null) ToggleFullScreen(fullScreen);
         panel.Show(null);
         panels.Remove(panel);
         if (ReferenceEquals(active, panel)) active = panels.LastOrDefault();
@@ -582,6 +678,8 @@ public partial class MainWindow : Window
             view.TypeForTest("exit\r");
             Check("session ended after exit", await WaitFor(() => !view.IsRunning, 10));
             await FilesLiveTest(item, Check, WaitFor);
+            await VncLiveTest(Check, WaitFor);
+            await RdpLiveTest(Check, WaitFor);
         }
         catch (Exception error) { lines.Add("FAIL exception " + error); }
         finally
@@ -590,6 +688,73 @@ public partial class MainWindow : Window
         }
         File.WriteAllLines(output, lines);
         Close();
+    }
+
+    /// <summary>VNC on the bench: directly (127.0.0.1:5901) and through the SSH tunnel of rm-bench; RM_TEST_VNC_PASSWORD is
+    /// stored for the two test profiles and removed afterwards.</summary>
+    private async Task VncLiveTest(Action<string, bool> Check, Func<Func<bool>, int, Task<bool>> WaitFor)
+    {
+        string secret = Environment.GetEnvironmentVariable("RM_TEST_VNC_PASSWORD");
+        if (string.IsNullOrEmpty(secret)) { Check("vnc: skipped (no RM_TEST_VNC_PASSWORD)", true); return; }
+        var direct = new VncProfile(Guid.NewGuid().ToString("N"), "vnc-direct", "127.0.0.1", 5901, "", null);
+        var tunnelled = new VncProfile(Guid.NewGuid().ToString("N"), "vnc-tunnel", "127.0.0.1", 5901, "", null, via: "rm-bench");
+        new GroupFile(catalog.TabsFile).Update(groups => { groups.SaveVnc(direct, false); groups.SaveVnc(tunnelled, false); });
+        Reload();
+        try
+        {
+            VncPasswords.Set(direct, secret);
+            VncPasswords.Set(tunnelled, secret);
+            foreach (var name in new[] { "vnc-direct", "vnc-tunnel" })
+            {
+                var item = catalog.Servers.First(server => server.Kind == ServerKind.Vnc && server.Name == name);
+                var view = OpenVnc(item);
+                var session = sessions.Last();
+                Check(name + ": desktop received", await WaitFor(() => view.FrameSize.Width >= 640, 30));
+                Check(name + ": session shown as connected", session.Running && session.State == "подключён");
+                int colors = 0;
+                Check(name + ": frame has a real picture", await WaitFor(() => (colors = view.SampleColors()) > 20, 10));
+                Check(name + ": colours in the frame sample: " + colors, true);
+                await Task.Delay(800);
+                Screenshot(Path.Combine(Path.GetTempPath(), "rm-live-" + name + ".png"));
+                view.SaveFrame(Path.Combine(Path.GetTempPath(), "rm-live-" + name + "-frame.png"));
+                CloseSession(session);
+                Check(name + ": closed", !session.Running);
+            }
+        }
+        finally
+        {
+            try { VncPasswords.Set(direct, null); VncPasswords.Set(tunnelled, null); } catch (Exception) { }
+        }
+    }
+
+    /// <summary>RDP on the xrdp bench (127.0.0.1:3390, user tester) with RM_TEST_RDP_PASSWORD; embedded on Windows only.</summary>
+    private async Task RdpLiveTest(Action<string, bool> Check, Func<Func<bool>, int, Task<bool>> WaitFor)
+    {
+        string secret = Environment.GetEnvironmentVariable("RM_TEST_RDP_PASSWORD");
+        if (string.IsNullOrEmpty(secret) || !OperatingSystem.IsWindows()) { Check("rdp: skipped (Windows with RM_TEST_RDP_PASSWORD only)", true); return; }
+        var profile = new RdpProfile(Guid.NewGuid().ToString("N"), "rdp-bench", Environment.GetEnvironmentVariable("RM_TEST_RDP_HOST") ?? "127.0.0.1", 3390, "tester", "", null);
+        new GroupFile(catalog.TabsFile).Update(groups => groups.SaveDesktop(profile, false));
+        Reload();
+        trustCertificatesForTest = true;
+        try
+        {
+            RdpPasswords.Set(profile, secret);
+            var item = catalog.Servers.First(server => server.Kind == ServerKind.Rdp && server.Name == "rdp-bench");
+            var view = (Desktop.RdpView)OpenRdp(item);
+            var session = sessions.Last();
+            Check("rdp: desktop received", await WaitFor(() => view.FrameSize.Width >= 640, 45));
+            Check("rdp: session shown as connected", session.Running && session.State == "подключён");
+            await Task.Delay(3000);
+            Screenshot(Path.Combine(Path.GetTempPath(), "rm-live-rdp.png"));
+            view.SaveFrame(Path.Combine(Path.GetTempPath(), "rm-live-rdp-frame.png"));
+            CloseSession(session);
+            Check("rdp: closed", !session.Running);
+        }
+        finally
+        {
+            trustCertificatesForTest = false;
+            try { RdpPasswords.Set(profile, null); } catch (Exception) { }
+        }
     }
 
     /// <summary>Files against the same bench: folder, upload (Cyrillic name), rename, download, edit and save back, delete.</summary>

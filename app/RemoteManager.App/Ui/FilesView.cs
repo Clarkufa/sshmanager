@@ -20,7 +20,9 @@ internal sealed class FilesView : Grid, ISessionView
 {
     private const long LargeFile = 200L * 1024 * 1024;
     private readonly ServerItem server;
-    private readonly string configPath;
+    private readonly Func<IRemoteFiles> open;
+    /// <summary>The badge in «Сеансы»: SFTP, or TVNC for TightVNC file transfer.</summary>
+    public string Badge { get; }
     private readonly FilePane local = new("Компьютер"), remote = new("Сервер");
     private readonly TextBlock status = UiKit.Text("", 12, color: "Muted").With(text => text.TextTrimming = TextTrimming.CharacterEllipsis);
     private readonly ProgressBar progress = new() { Height = 4, MinHeight = 4, IsVisible = false, Minimum = 0, Maximum = 100 };
@@ -43,10 +45,12 @@ internal sealed class FilesView : Grid, ISessionView
     public string RemoteDirectory => remote.Directory;
     public IReadOnlyList<string> RemoteNames => remote.Names;
 
-    public FilesView(ServerItem server, string configPath)
+    /// <param name="open">Opens the connection (SFTP over ssh, or TightVNC files); called again to reconnect.</param>
+    public FilesView(ServerItem server, Func<IRemoteFiles> open, string badge)
     {
         this.server = server;
-        this.configPath = configPath;
+        this.open = open;
+        Badge = badge;
         RowDefinitions = new RowDefinitions("Auto,*,Auto");
         this.Res(BackgroundProperty, "Surface");
 
@@ -125,25 +129,24 @@ internal sealed class FilesView : Grid, ISessionView
         status.Text = "Подключение к " + server.Name + "…";
         try
         {
-            var target = server.Ssh == null ? null : PasswordTarget.From(server.Ssh);
             var (connected, home, items) = await Task.Run(() =>
             {
-                var sftp = new SftpClient(server.Name, target, configPath);
+                var files = open();
                 try
                 {
-                    sftp.Initialize();
-                    string path = sftp.CanonicalPath(".");
-                    return ((IRemoteFiles)sftp, path, sftp.List(path, CancellationToken.None));
+                    files.Initialize();
+                    string path = files.CanonicalPath(".");
+                    return (files, path, files.List(path, CancellationToken.None));
                 }
-                catch { sftp.Dispose(); throw; }
+                catch { files.Dispose(); throw; }
             });
             client = connected;
             connecting = false;
             remote.Load(home, items);
-            status.Text = "Подключено к " + server.Name + " · SFTP";
+            status.Text = "Подключено к " + server.Name + " · " + connected.Protocol;
             Connected?.Invoke();
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception or RfbException)
         {
             connecting = false;
             exitCode = 1;
@@ -231,7 +234,7 @@ internal sealed class FilesView : Grid, ISessionView
         var items = await Run("Открытие " + path + "…", (connection, token) => (path: connection.CanonicalPath(path), list: connection.List(connection.CanonicalPath(path), token)));
         if (items.list == null) return;
         remote.Load(items.path, items.list);
-        status.Text = "Подключено к " + server.Name + " · SFTP";
+        status.Text = "Подключено к " + server.Name + " · " + client?.Protocol;
     }
 
     public Task Refresh()

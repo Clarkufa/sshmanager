@@ -3,8 +3,10 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+#if !NET
 using System.Drawing;
 using System.Drawing.Imaging;
+#endif
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.IO.Pipes;
@@ -50,12 +52,18 @@ namespace SshManager
         {
             try
             {
+#if NET
+                // Remote Manager 2.0: the same owner-only access through CurrentUserOnly.
+                pipe = new NamedPipeServerStream("SshManagerRdp-" + id, PipeDirection.InOut, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 16384, 16384);
+#else
                 var user = WindowsIdentity.GetCurrent().User;
                 var security = new PipeSecurity();
                 security.SetAccessRuleProtection(true, false);
                 security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
                 pipe = new NamedPipeServerStream("SshManagerRdp-" + id, PipeDirection.InOut, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 16384, 16384, security);
+#endif
                 mapping = MemoryMappedFile.CreateNew(@"Local\SshManagerRdpFrame-" + id,
                     HeaderSize + (long)MaxSide * MaxSide * 4, MemoryMappedFileAccess.ReadWrite);
                 view = mapping.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
@@ -176,6 +184,33 @@ namespace SshManager
             return packet;
         }
 
+#if NET
+        /// <summary>Remote Manager 2.0: hands a new frame (32-bit 0x00RRGGBB rows) to <paramref name="copy"/> as
+        /// (source, width, height) under the frame lock; false when there is none or the lock is busy.</summary>
+        public bool ReadFrame(Action<IntPtr, int, int> copy)
+        {
+            try
+            {
+                if (!frameMutex.WaitOne(0)) return false;
+            }
+            catch (AbandonedMutexException)
+            {
+                frameMutex.ReleaseMutex();
+                return false;
+            }
+            try
+            {
+                int next = view.ReadInt32(0);
+                if (next == generation) return false;
+                int width = view.ReadInt32(4), height = view.ReadInt32(8);
+                if (width < 1 || width > MaxSide || height < 1 || height > MaxSide) return false;
+                copy(IntPtr.Add(view.SafeMemoryMappedViewHandle.DangerousGetHandle(), HeaderSize), width, height);
+                generation = next;
+                return true;
+            }
+            finally { frameMutex.ReleaseMutex(); }
+        }
+#else
         // The UI tries the frame lock without waiting. The next timer tick can use a newer frame.
         public bool ReadFrame(ref Bitmap image)
         {
@@ -212,6 +247,7 @@ namespace SshManager
             finally { frameMutex.ReleaseMutex(); }
         }
 
+#endif
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;

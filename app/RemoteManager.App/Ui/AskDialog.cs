@@ -48,9 +48,10 @@ internal sealed class AskDialog : Dialog
     }
 
     /// <summary>A name or path; null when cancelled.</summary>
-    public static async Task<string> Input(Window owner, string title, string text, string value, string button)
+    public static async Task<string> Input(Window owner, string title, string text, string value, string button, bool secret = false)
     {
         var dialog = new AskDialog(owner, title, text, new[] { button, "Отмена" }, value ?? "");
+        if (secret) dialog.answerBox.PasswordChar = '•';
         await dialog.ShowDialog(owner);
         return dialog.choice == 0 && dialog.Answer.Length > 0 ? dialog.Answer : null;
     }

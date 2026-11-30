@@ -23,6 +23,8 @@
     <Compile Include="..\..\src\SftpClient.cs" Link="Shared\SftpClient.cs" />
     <Compile Include="..\..\src\SftpTransfers.cs" Link="Shared\SftpTransfers.cs" />
     <Compile Include="..\..\src\RemoteEdits.cs" Link="Shared\RemoteEdits.cs" />
+    <Compile Include="..\..\src\VncClient.cs" Link="Shared\VncClient.cs" />
+    <Compile Include="..\..\src\RdpWorker.cs" Link="Shared\RdpWorker.cs" />
     <Compile Include="..\..\src\SshConfig.cs" Link="Shared\SshConfig.cs" />
     <Compile Include="..\..\src\TightVncFiles.cs" Link="Shared\TightVncFiles.cs" />
     <Compile Include="..\..\src\VncClipboard.cs" Link="Shared\VncClipboard.cs" />
@@ -43,5 +45,16 @@
   <ItemGroup>
     <!-- Windows ACLs for restored SSH key files (BackupRestore). -->
     <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
+  </ItemGroup>
+  <!-- The FreeRDP worker of the embedded RDP desktop (Windows): built by native/rdp/build.ps1, passed as
+       -p:RdpWorkerX64=... -p:RdpWorkerX86=... -p:RdpLicenses=...; the same resource names as the 1.x EXE. -->
+  <ItemGroup Condition="'$(RdpWorkerX64)' != '' And Exists('$(RdpWorkerX64)')">
+    <EmbeddedResource Include="$(RdpWorkerX64)" LogicalName="SshManager.RdpWorker.x64.exe" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RdpWorkerX86)' != '' And Exists('$(RdpWorkerX86)')">
+    <EmbeddedResource Include="$(RdpWorkerX86)" LogicalName="SshManager.RdpWorker.x86.exe" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RdpLicenses)' != '' And Exists('$(RdpLicenses)')">
+    <EmbeddedResource Include="$(RdpLicenses)" LogicalName="SshManager.Rdp-LICENSES.txt" />
   </ItemGroup>
 </Project>

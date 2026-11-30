@@ -16,6 +16,14 @@ internal interface ISessionView
     DateTime StartedAt { get; }
     event Action Exited;
     void Stop();
+    /// <summary>Why it ended, in words (VNC and RDP errors); null for the usual texts.</summary>
+    string EndMessage => null;
+}
+
+/// <summary>A remote desktop (VNC or RDP) in a panel: «Ctrl+Alt+Del» and full screen.</summary>
+internal interface IDesktopView
+{
+    void SendCtrlAltDel();
 }
 
 /// <summary>An open connection: its server and what it shows (terminal by default).</summary>
@@ -28,7 +36,7 @@ internal sealed class Session
     public TerminalView View => Body as TerminalView;
     public Control Content => (Control)Body;
     /// <summary>The badge in «Сеансы» and the palette.</summary>
-    public string Badge => Body is FilesView ? "SFTP" : Server.KindLabel;
+    public string Badge => Body is FilesView files ? files.Badge : Server.KindLabel;
 
     public Session(ServerItem server, string title, ISessionView body = null) { Server = server; Title = title; Body = body ?? new TerminalView(); }
 
@@ -124,6 +132,12 @@ internal sealed class WorkspacePanel : Border
     public event Action<Session> Files;
     private readonly Button commands = new() { Content = "Команды", Classes = { "outline" }, Height = 26, FontSize = 12 };
     private readonly Button files = new() { Content = "Файлы", Classes = { "outline" }, Height = 26, FontSize = 12 };
+    private readonly Button keys = new() { Content = "Ctrl+Alt+Del", Classes = { "outline" }, Height = 26, FontSize = 12 };
+    private readonly Button whole = new() { Content = "Во весь экран", Classes = { "outline" }, Height = 26, FontSize = 12 };
+    private readonly Button more = new() { Content = "⋯", Classes = { "outline" }, Width = 30, Height = 26, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center };
+    private bool narrow;
+    /// <summary>«Во весь экран» of a desktop panel.</summary>
+    public event Action<WorkspacePanel> FullScreen;
     /// <summary>«Закрыть сеанс» (or «Отмена» while an automatic reconnect counts down).</summary>
     public event Action<Session> CloseSession;
 
@@ -144,19 +158,29 @@ internal sealed class WorkspacePanel : Border
         ToolTip.SetTip(commands, "Сохранённые команды");
         files.Click += (_, _) => { if (Session != null) Files?.Invoke(Session); };
         ToolTip.SetTip(files, "Файлы этого сервера в соседней панели");
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto,Auto"), ColumnSpacing = 10, Height = 40, Margin = new Thickness(12, 0, 8, 0) };
+        keys.Click += (_, _) => (Session?.Body as IDesktopView)?.SendCtrlAltDel();
+        whole.Click += (_, _) => FullScreen?.Invoke(this);
+        ToolTip.SetTip(more, "Действия сеанса");
+        more.Click += (_, _) => MoreMenu().ShowAt(more);
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto"), ColumnSpacing = 10, Height = 40, Margin = new Thickness(12, 0, 8, 0) };
         head.Children.Add(dot);
         Grid.SetColumn(name, 1);
         head.Children.Add(name);
         Grid.SetColumn(address, 2);
         head.Children.Add(address);
-        Grid.SetColumn(files, 3);
+        Grid.SetColumn(keys, 3);
+        head.Children.Add(keys);
+        Grid.SetColumn(whole, 4);
+        head.Children.Add(whole);
+        Grid.SetColumn(files, 5);
         head.Children.Add(files);
-        Grid.SetColumn(commands, 4);
+        Grid.SetColumn(commands, 6);
         head.Children.Add(commands);
-        Grid.SetColumn(split, 5);
+        Grid.SetColumn(more, 7);
+        head.Children.Add(more);
+        Grid.SetColumn(split, 8);
         head.Children.Add(split);
-        Grid.SetColumn(close, 6);
+        Grid.SetColumn(close, 9);
         head.Children.Add(close);
         var header = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Child = head }.Res(Border.BorderBrushProperty, "Line");
 
@@ -190,6 +214,8 @@ internal sealed class WorkspacePanel : Border
         stage.Children.Add(body);
         stage.Children.Add(banner);
 
+        // A narrow panel keeps «Разделить» and «×»; the other actions move into «⋯».
+        SizeChanged += (_, e) => { bool now = e.NewSize.Width < 600; if (now != narrow) { narrow = now; UpdateButtons(); } };
         var layout = new DockPanel();
         DockPanel.SetDock(header, Dock.Top);
         layout.Children.Add(header);
@@ -209,8 +235,8 @@ internal sealed class WorkspacePanel : Border
             address.Text = "выберите сеанс или сервер";
             dot.Background = UiKit.Unknown;
             banner.IsVisible = false;
-            commands.IsVisible = false;
-            files.IsVisible = false;
+            foreach (var button in new[] { keys, whole, files, commands }) wanted[button] = false;
+            UpdateButtons();
             body.Content = UiKit.Text("Дважды щёлкните сервер слева или выберите открытый сеанс.", 14, color: "Muted").With(text => { text.HorizontalAlignment = HorizontalAlignment.Center; });
             return;
         }
@@ -218,8 +244,13 @@ internal sealed class WorkspacePanel : Border
         address.Text = session.Server.KindLabel + " · " + session.Server.Address;
         if (session.Content.Parent is ContentControl previous) previous.Content = null;
         body.Content = session.Content;
-        commands.IsVisible = session.View != null && session.Server.Kind == ServerKind.Ssh;
-        files.IsVisible = commands.IsVisible && session.Server.Ssh != null;
+        bool terminal = session.View != null && session.Server.Kind == ServerKind.Ssh;
+        wanted[commands] = terminal;
+        bool desktop = session.Body is IDesktopView;
+        wanted[files] = terminal && session.Server.Ssh != null || session.Body is RemoteManager.Desktop.VncView;
+        wanted[keys] = desktop && session.Server.Vnc?.ViewOnly != true;
+        wanted[whole] = desktop;
+        UpdateButtons();
         UpdateState();
     }
 
@@ -242,12 +273,45 @@ internal sealed class WorkspacePanel : Border
         }
         again.Content = "Переподключить";
         dismiss.Content = "Закрыть сеанс";
+        string reason = session.Body.EndMessage;
         (bannerTitle.Text, bannerText.Text) = session.Lost
-            ? ("Связь потеряна", "Сервер недоступен или соединение оборвалось. Enter — переподключиться.")
+            ? ("Связь потеряна", reason ?? "Сервер недоступен или соединение оборвалось. Enter — переподключиться.")
             : session.Failed
-                ? ("Ошибка подключения", "ssh завершился с кодом " + code + ". Enter — попробовать снова.")
-                : ("Сеанс завершён", "Enter — подключиться снова.");
+                ? ("Ошибка подключения", reason ?? "ssh завершился с кодом " + code + ". Enter — попробовать снова.")
+                : ("Сеанс завершён", reason ?? "Enter — подключиться снова.");
     }
 
     public void SetActive(bool active) => Classes.Set("active", active);
+
+    /// <summary>The actions the shown session has (set in Show); narrow panels list them in «⋯».</summary>
+    private readonly Dictionary<Button, bool> wanted = new();
+
+    /// <summary>Which of «Ctrl+Alt+Del», «Во весь экран», «Файлы», «Команды» are shown in the header or in «⋯».</summary>
+    private void UpdateButtons()
+    {
+        foreach (var (button, show) in wanted) button.IsVisible = show && !narrow;
+        more.IsVisible = narrow && wanted.Values.Any(show => show);
+    }
+
+    private MenuFlyout MoreMenu()
+    {
+        var menu = new MenuFlyout { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedRight };
+        foreach (var (button, show) in wanted)
+        {
+            if (!show) continue;
+            var item = new MenuItem { Header = button.Content };
+            var target = button;
+            item.Click += (_, _) => target.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    /// <summary>In full screen the panel has no frame and the button reads «Выйти из полноэкранного».</summary>
+    public void SetFullScreen(bool on)
+    {
+        whole.Content = on ? "Выйти из полноэкранного" : "Во весь экран";
+        CornerRadius = new CornerRadius(on ? 0 : 12);
+        BorderThickness = new Thickness(on ? 0 : 1);
+    }
 }

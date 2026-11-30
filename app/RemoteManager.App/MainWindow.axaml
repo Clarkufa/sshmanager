@@ -16,7 +16,7 @@
   <Panel>
     <DockPanel>
       <!-- Header 52 (docs/ui-spec.md §2.0) -->
-      <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="16,0">
+      <Border x:Name="Header" DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="16,0">
         <Grid ColumnDefinitions="232,*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource Ink}">
@@ -43,7 +43,7 @@
       </Border>
 
       <!-- Status bar 30 -->
-      <Border DockPanel.Dock="Bottom" Height="30" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,0">
+      <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="30" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,0">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock x:Name="StatusLeft" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           <TextBlock Grid.Column="1" x:Name="StatusRight" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" />

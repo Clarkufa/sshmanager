@@ -1,8 +1,9 @@
-# Remote Manager 2.0 live SSH test against the tests/vnc bench (ssh on 127.0.0.1:2224, user tester):
-# the host-key question appears in the terminal, the saved password goes through askpass, a command runs.
+# Remote Manager 2.0 live test against the tests/vnc bench (ssh on 127.0.0.1:2224, user tester; VNC on 5901):
+# terminal (host key, askpass, reconnect, commands), files over SFTP, VNC directly and through the SSH tunnel.
+# -VncPassword '' skips VNC (CI runners have no VNC server).
 # Uses a temporary ssh folder (never ~/.ssh); the test password is stored only while the test runs.
 #   pwsh tests/app/live-ssh.ps1 [-Exe path] [-Port 2224]
-param([string]$Exe, [int]$Port = 2224, [string]$Password = 'Vnc-Test-2026')
+param([string]$Exe, [int]$Port = 2224, [string]$Password = 'Vnc-Test-2026', [string]$VncPassword = 'VncTest1', [string]$RdpPassword = 'Rdp-Test-2026', [string]$RdpHost = '127.0.0.1')
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '../..')
 if (-not $Exe) {
@@ -24,8 +25,10 @@ Host rm-bench
 "@ | Set-Content -NoNewline (Join-Path $work 'ssh/config')
 $report = Join-Path $work 'report.txt'
 $env:RM_TEST_PASSWORD = $Password
+if ($VncPassword) { $env:RM_TEST_VNC_PASSWORD = $VncPassword }
+if ($RdpPassword) { $env:RM_TEST_RDP_PASSWORD = $RdpPassword; $env:RM_TEST_RDP_HOST = $RdpHost }
 try { & $Exe --ssh-dir (Join-Path $work 'ssh') --settings-dir (Join-Path $work 'settings') --no-status --ssh-live-test $report | Out-Null }
-finally { Remove-Item Env:RM_TEST_PASSWORD }
+finally { Remove-Item Env:RM_TEST_PASSWORD; Remove-Item Env:RM_TEST_VNC_PASSWORD -ErrorAction SilentlyContinue; Remove-Item Env:RM_TEST_RDP_PASSWORD -ErrorAction SilentlyContinue }
 if (-not (Test-Path $report)) { throw 'The live test wrote no report.' }
 Get-Content $report
 $shot = [IO.Path]::ChangeExtension($report, '.png')

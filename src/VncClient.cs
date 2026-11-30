@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if !NET
 using System.Drawing.Imaging;
+#endif
 using System.IO;
 using System.IO.Compression;
 using System.Net.Sockets;
@@ -22,7 +24,9 @@ namespace SshManager
         public int Width { get; private set; }
         public int Height { get; private set; }
         public int[] Pixels { get; private set; }
+#if !NET
         public Bitmap Bitmap { get; private set; }
+#endif
         private GCHandle handle;
 
         public void Resize(int width, int height)
@@ -34,14 +38,18 @@ namespace SshManager
                 Height = Math.Max(1, height);
                 Pixels = new int[Width * Height];
                 handle = GCHandle.Alloc(Pixels, GCHandleType.Pinned);
+#if !NET
                 Bitmap = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppRgb, handle.AddrOfPinnedObject());
+#endif
             }
         }
 
         private void Release()
         {
+#if !NET
             Bitmap?.Dispose();
             Bitmap = null;
+#endif
             if (handle.IsAllocated) handle.Free();
         }
 
