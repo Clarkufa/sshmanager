@@ -116,21 +116,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -e
+          set -ex
           mkdir -p build/old
           gh release download v1.20.0 --repo Clarkufa/sshmanager --pattern SSH-Manager-Linux.deb --pattern SSH-Manager-Linux.rpm --dir build/old
           sudo apt-get install -y -qq ./build/old/SSH-Manager-Linux.deb >/dev/null
           test -d /usr/lib/ssh-manager/ssh_manager
           # The 1.x updater checks the package name and version, then installs it with apt-get.
-          test "$(dpkg-deb --showformat='${Package}\n${Version}' --show build/app-release/SSH-Manager-Linux.deb | tr '\n' ' ')" = "ssh-manager-desktop $VERSION "
+          test "$(dpkg-deb --showformat='${Package} ${Version}' --show build/app-release/SSH-Manager-Linux.deb)" = "ssh-manager-desktop $VERSION"
           sudo apt-get install -y -qq ./build/app-release/SSH-Manager-Linux.deb >/dev/null
           test ! -e /usr/lib/ssh-manager/ssh_manager
           file /usr/lib/ssh-manager/ssh-manager | grep -q ELF
           docker run --rm -v "$PWD/build:/build" fedora:44 sh -c '
-            set -e
+            set -ex
             dnf install -y -q /build/old/SSH-Manager-Linux.rpm >/dev/null
             test "$(rpm -q --qf "%{NAME} %{ARCH}" ssh-manager-desktop)" = "ssh-manager-desktop noarch"
-            test "$(rpm -q --package --qf "%{NAME}\n%{VERSION}\n%{ARCH}" /build/app-release/SSH-Manager-Linux.rpm | tr "\n" " ")" = "ssh-manager-desktop '$VERSION' noarch "
+            test "$(rpm -q --package --qf "%{NAME} %{VERSION} %{ARCH}" /build/app-release/SSH-Manager-Linux.rpm)" = "ssh-manager-desktop '$VERSION' noarch"
             dnf install -y -q /build/app-release/SSH-Manager-Linux.rpm >/dev/null
             test ! -e /usr/share/ssh-manager/ssh_manager
             /usr/bin/ssh-manager --pty-selftest'

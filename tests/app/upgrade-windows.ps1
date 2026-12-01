@@ -19,10 +19,11 @@ function Invoke-Worker([string]$Worker, [string]$Payload, [string]$Destination, 
     Copy-Item $Payload (Join-Path $stage (Split-Path -Leaf $Payload))
     $digest = (Get-FileHash $Payload -Algorithm SHA256).Hash.ToLowerInvariant()
     $gone = Start-Process cmd -ArgumentList '/c', 'exit' -PassThru -WindowStyle Hidden; $gone.WaitForExit()   # an app that has already closed
-    $worker = Start-Process (Join-Path $stage 'SshManagerUpdater.exe') -PassThru -WorkingDirectory $stage `
+    # (not $worker: PowerShell names ignore case, and the [string] parameter $Worker would swallow the process)
+    $run = Start-Process (Join-Path $stage 'SshManagerUpdater.exe') -PassThru -WorkingDirectory $stage `
         -ArgumentList '--apply-update', $gone.Id, '0', "`"$Destination`"", "v$To", $digest, $Kind, 'default'
-    if (-not $worker.WaitForExit(300000)) { $worker.Kill(); return 'timeout' }
-    return $worker.ExitCode
+    if (-not $run.WaitForExit(300000)) { $run.Kill(); return 'timeout' }
+    return $run.ExitCode
 }
 
 function Stop-Started() { Get-Process SshManager -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
