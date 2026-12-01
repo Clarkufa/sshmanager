@@ -107,6 +107,30 @@ public partial class MainWindow : Window
             Close();
         };
         if (Option(args, "--save-test") is { } saveReport) Opened += (_, _) => Dispatcher.UIThread.Post(() => SaveTest(saveReport), DispatcherPriority.Background);
+        // `--vnc-live-test REPORT`: only the VNC part (direct and through the SSH tunnel of rm-bench, whose password
+        // RM_TEST_PASSWORD is stored for the run), e.g. in WSL.
+        if (Option(args, "--vnc-live-test") is { } vncReport) Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
+        {
+            var lines = new List<string>();
+            PasswordTarget target = null;
+            try
+            {
+                var bench = catalog.Servers.First(server => server.Kind == ServerKind.Ssh && server.Name == "rm-bench");
+                target = PasswordTarget.From(bench.Ssh);
+                var secret = SshPasswords.Encode(Environment.GetEnvironmentVariable("RM_TEST_PASSWORD") ?? "");
+                try { SshPasswords.Set(target, secret); } finally { SshPasswords.Clear(secret); }
+                await VncLiveTest((what, ok) => lines.Add((ok ? "ok   " : "FAIL ") + what), async (condition, seconds) =>
+                {
+                    var until = DateTime.UtcNow.AddSeconds(seconds);
+                    while (DateTime.UtcNow < until) { if (condition()) return true; await Task.Delay(100); }
+                    return condition();
+                });
+            }
+            catch (Exception error) { lines.Add("FAIL exception " + error); }
+            finally { if (target != null) try { SshPasswords.Set(target, null); } catch (Exception) { } }
+            File.WriteAllLines(vncReport, lines);
+            Close();
+        }, DispatcherPriority.Background);
         // `--rdp-live-test REPORT`: only the RDP part (RM_TEST_RDP_PASSWORD, RM_TEST_RDP_HOST), e.g. in WSL.
         if (Option(args, "--rdp-live-test") is { } rdpReport) Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
         {
@@ -168,7 +192,7 @@ public partial class MainWindow : Window
                 Screenshot(this, shot);
                 Close();
             };
-        bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test" or "--rdp-live-test" or "--layout-test");
+        bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test" or "--rdp-live-test" or "--layout-test" or "--vnc-live-test");
         if (!testRun) SetUpTray();
         if (args.Length == 0) SingleInstance.Listen(() => Dispatcher.UIThread.Post(ShowFromTray));
         UpdateButton.Click += async (_, _) => await InstallUpdate();
