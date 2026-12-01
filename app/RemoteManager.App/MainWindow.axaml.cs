@@ -64,6 +64,8 @@ public partial class MainWindow : Window
         AddButton.Click += (_, _) => EditServer(null);
         SettingsButton.Click += (_, _) => OpenSettings();
         ThemeButton.Click += (_, _) => SaveTheme(ActualThemeVariant != ThemeVariant.Dark);
+        SettingsButton.Content = UiKit.Icon(UiKit.Gear);
+        ThemeButton.Content = UiKit.Icon(UiKit.Moon);
         if (catalog.Groups.DarkTheme) SetTheme(true);
         ShowWorkspace();
 
@@ -292,7 +294,9 @@ public partial class MainWindow : Window
     {
         SshAskPass.Dark = dark;
         RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        ThemeButton.Content = dark ? "Светлая тема" : "Тёмная тема";
+        // The icon shows where the button leads: the moon to the dark theme, the sun back to the light one.
+        ThemeButton.Content = UiKit.Icon(dark ? UiKit.Sun : UiKit.Moon);
+        ToolTip.SetTip(ThemeButton, dark ? "Светлая тема" : "Тёмная тема");
     }
 
     /// <summary>The theme button also remembers the choice in tabs.xml (as 1.x does).</summary>
