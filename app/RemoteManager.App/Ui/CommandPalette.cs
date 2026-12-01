@@ -10,7 +10,7 @@ namespace RemoteManager.Ui;
 internal sealed record PaletteCommand(string Section, string Badge, string Title, string Hint, string Key, Action Run, Action RunInNewPanel = null);
 
 /// <summary>
-/// The command palette (Ctrl+K / ⌘K, mockup C, docs/ui-spec.md §2.0.4): fuzzy search over servers, open sessions
+/// The command palette (Ctrl+F / ⌘F, mockup C, docs/ui-spec.md §2.0.4): fuzzy search over servers, open sessions
 /// and actions; ↑↓ choose, Enter runs, Ctrl+Enter opens in a new panel, Esc closes.
 /// </summary>
 internal sealed class CommandPalette : Border

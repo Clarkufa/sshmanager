@@ -72,15 +72,15 @@ public partial class MainWindow : Window
         if (!args.Contains("--no-status")) Opened += (_, _) => status.CheckNow();
         Closed += (_, _) => status.Dispose();
 
-        if (OperatingSystem.IsMacOS()) PaletteHint.Text = "⌘K";
+        if (OperatingSystem.IsMacOS()) PaletteHint.Text = "⌘F";
         palette.Dismissed += ClosePalette;
         Overlay.Children.Add(palette);
         SearchButton.Click += (_, _) => OpenPalette();
-        // Ctrl+K (⌘K on macOS) before the terminal sees the key.
+        // Ctrl+F (⌘F on macOS) opens the search before the terminal sees the key.
         AddHandler(KeyDownEvent, (_, e) =>
         {
             var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-            if (e.KeyModifiers == command && e.Key == Key.K) { if (Overlay.IsVisible) ClosePalette(); else OpenPalette(); e.Handled = true; }
+            if (e.KeyModifiers == command && e.Key == Key.F) { if (Overlay.IsVisible) ClosePalette(); else OpenPalette(); e.Handled = true; }
             // Ctrl+Alt+Enter: a desktop panel in or out of full screen (as in 1.x).
             else if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Alt) && e.Key == Key.Enter && (fullScreen ?? active) is { Session.Body: IDesktopView } desktopPanel)
             { ToggleFullScreen(desktopPanel); e.Handled = true; }
