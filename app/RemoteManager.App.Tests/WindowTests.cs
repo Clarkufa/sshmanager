@@ -106,6 +106,29 @@ public class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ServerDialogOffersServersKeysAndForwards()
+    {
+        var dialog = new ServerDialog(window, Find<ServerColumn>().Catalog);
+        dialog.Show(window);
+        Settle();
+        var pickers = dialog.GetVisualDescendants().OfType<PickerBox>().ToList();
+        Assert.Equal(2, pickers.Count); // «Ключ» and «Переход через»
+        var jumpChoices = pickers[1].Items.OfType<ComboBoxItem>().Select(item => item.Content as string).ToList();
+        Assert.Contains("Напрямую", jumpChoices);
+        Assert.Contains("bastion", jumpChoices);
+        Assert.Contains("Другой адрес…", jumpChoices);
+        pickers[1].Value = "bastion";
+        Assert.Equal("bastion", pickers[1].Value);
+        var list = dialog.GetVisualDescendants().OfType<ForwardList>().First();
+        var add = list.GetVisualDescendants().OfType<Button>().First(button => Equals(button.Content, "+ Добавить проброс"));
+        dialog.MouseDown(add.TranslatePoint(new Point(5, 5), dialog)!.Value, MouseButton.Left);
+        dialog.MouseUp(add.TranslatePoint(new Point(5, 5), dialog)!.Value, MouseButton.Left);
+        Settle();
+        Assert.Contains(list.GetVisualDescendants().OfType<TextBox>(), box => box.Watermark == "8080 localhost:80");
+        dialog.Close();
+    }
+
+    [AvaloniaFact]
     public void StartPageScrollsWithTheWheel()
     {
         var start = Find<StartPage>();

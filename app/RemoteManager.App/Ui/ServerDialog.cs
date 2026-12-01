@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Platform.Storage;
 using RemoteManager.Catalog;
 using SshManager;
 
@@ -20,15 +21,11 @@ internal sealed class ServerDialog : Dialog
     private readonly List<string> sshAliases;
     private ServerKind kind;
 
-    private readonly TextBox name = Input(), host = Input(), port = Input(), user = Input(), domain = Input(), key = Input("", "~/.ssh/id_ed25519"), jump = Input("", "Напрямую");
+    private readonly TextBox name = Input(), host = Input(), port = Input(), user = Input(), domain = Input();
+    // Drop-down lists as in 1.x: the keys found in ~/.ssh (or a file), the other SSH servers to jump through.
+    private readonly PickerBox key = new(), jump = new();
+    private readonly ForwardList forwards = new();
     private readonly TextBox password = Input().With(box => box.PasswordChar = '•');
-    private readonly TextBox forwards = Input("", "L 8080 localhost:80").With(box =>
-    {
-        box.AcceptsReturn = true;
-        box.Height = 76;
-        box.VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top;
-        box.FontFamily = new Avalonia.Media.FontFamily("JetBrains Mono, Cascadia Mono, Consolas, Menlo, monospace");
-    });
     private readonly ComboBox tab, via;
 
     public ServerDialog(Window owner, ServerCatalog catalog, ServerItem editing = null, ServerKind kind = ServerKind.Ssh) : base(owner, 560)
@@ -41,6 +38,15 @@ internal sealed class ServerDialog : Dialog
         tab = Choice(new[] { "Без вкладки" }.Concat(groups.Items.Select(group => group.Name)), tabIds.IndexOf(editing?.TabId));
         sshAliases = catalog.Servers.Where(item => item.Kind == ServerKind.Ssh).Select(item => item.Name).ToList();
         via = Choice(new[] { "Напрямую" }.Concat(sshAliases), editing?.Vnc is { Via.Length: > 0 } vnc ? sshAliases.IndexOf(vnc.Via) + 1 : 0);
+        key.Choice("Без ключа (пароль или ssh-agent)", "");
+        try { foreach (var found in KeyFiles.Find(catalog.SshDirectory)) key.Choice(found, found); }
+        catch (Exception error) when (SshManager.Theme.IsFileError(error)) { }
+        key.Action("Выбрать файл…", ChooseKeyFile);
+        key.Value = "";
+        jump.Choice("Напрямую", "");
+        foreach (var alias in sshAliases.Where(alias => alias != editing?.Name)) jump.Choice(alias, alias);
+        jump.Action("Другой адрес…", () => AskDialog.Input(this, "Переход через сервер", "Псевдоним или user@host:port; несколько — через запятую.", jump.Value, "Выбрать"));
+        jump.Value = "";
         Fill();
 
         var buttons = new List<Button>();
@@ -76,9 +82,9 @@ internal sealed class ServerDialog : Dialog
             case ServerKind.Ssh:
                 var ssh = editing.Ssh;
                 port.Text = ssh.Get("port");
-                key.Text = ssh.Keys.FirstOrDefault()?.Value ?? "";
-                jump.Text = ssh.Get("proxyjump");
-                forwards.Text = string.Join("\n", ssh.Forwards.Select(Short));
+                key.Value = ssh.Keys.FirstOrDefault()?.Value ?? "";
+                jump.Value = ssh.Get("proxyjump");
+                forwards.Show(ssh.Forwards);
                 break;
             case ServerKind.Rdp:
                 port.Text = editing.Rdp.Port.ToString();
@@ -113,8 +119,8 @@ internal sealed class ServerDialog : Dialog
         if (kind == ServerKind.Ssh)
         {
             form.Children.Add(Field("Ключ", key));
-            form.Children.Add(Field("Переход через (ProxyJump)", jump, "Псевдоним или user@host:port; несколько — через запятую."));
-            form.Children.Add(Field("Пробросы портов", forwards, "По строке на проброс: L 8080 localhost:80 — локальный, R 9000 localhost:9000 — обратный, D 1080 — SOCKS."));
+            form.Children.Add(Field("Переход через (ProxyJump)", jump));
+            form.Children.Add(Field("Пробросы портов", forwards, "Локальный: 8080 localhost:80 · обратный: 9000 localhost:9000 · SOCKS: 1080."));
         }
         if (kind == ServerKind.Vnc) form.Children.Add(Field("Через SSH-сервер", via, "Подключение пойдёт через SSH-туннель к выбранному серверу."));
         form.Children.Add(Field("Вкладка", tab));
@@ -155,7 +161,7 @@ internal sealed class ServerDialog : Dialog
     /// <summary>`--save-test`: fill the form as a user would and press the main button; returns the error line or null.</summary>
     internal string SubmitForTest(string alias, string address, string portText, string account, int tabIndex, int viaIndex = 0, string forwardLines = null)
     {
-        if (forwardLines != null) forwards.Text = forwardLines;
+        if (forwardLines != null) forwards.Show(Forwards(forwardLines));
         name.Text = alias;
         host.Text = address;
         port.Text = portText;
@@ -176,10 +182,10 @@ internal sealed class ServerDialog : Dialog
     }
 
     /// <summary>The field's lines as config lines; ConfigDocument.Validate checks ports and addresses.</summary>
-    private List<string> Forwards()
+    private static List<string> Forwards(string text)
     {
         var list = new List<string>();
-        foreach (var raw in (forwards.Text ?? "").Split('\n'))
+        foreach (var raw in (text ?? "").Split('\n'))
         {
             var parts = raw.Split(new[] { ' ', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0) continue;
@@ -193,6 +199,13 @@ internal sealed class ServerDialog : Dialog
             list.Add(kind + " " + string.Join(" ", parts.Skip(1)));
         }
         return list;
+    }
+
+    private async Task<string> ChooseKeyFile()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions { Title = "Ключ SSH" });
+        string path = files.FirstOrDefault()?.TryGetLocalPath();
+        return path == null ? null : KeyFiles.ConfigPath(catalog.SshDirectory, path);
     }
 
     private string TabId => tabIds[Math.Max(0, tab.SelectedIndex)];
@@ -216,7 +229,7 @@ internal sealed class ServerDialog : Dialog
             : document.Connections().FirstOrDefault(item => item.Alias.Equals(editing.Name, StringComparison.OrdinalIgnoreCase))
               ?? throw new InvalidOperationException("Сервер уже удалён из config. Обновите список.");
         var keys = connection?.Keys ?? new List<Identity>();
-        string wanted = key.Text.Trim(), first = keys.FirstOrDefault()?.Value ?? "";
+        string wanted = key.Value.Trim(), first = keys.FirstOrDefault()?.Value ?? "";
         if (wanted != first)
         {
             if (wanted.Length == 0) keys.RemoveAt(0);
@@ -226,7 +239,7 @@ internal sealed class ServerDialog : Dialog
         var values = new ConnectionValues
         {
             Alias = name.Text.Trim(), HostName = host.Text.Trim(), User = user.Text.Trim(), Port = port.Text.Trim(),
-            Keys = keys, ProxyJump = jump.Text.Trim(), Forwards = Forwards(),
+            Keys = keys, ProxyJump = jump.Value.Trim(), Forwards = forwards.Lines(),
         };
         document.Update(connection, values);
         file.Save(document);

@@ -922,7 +922,7 @@ public partial class MainWindow : Window
             Check("forwards saved", new ServerDialog(this, catalog, renamed).SubmitForTest("test-renamed", "10.9.9.9", "", "tester", 0, forwardLines: "L 8080 localhost:80\nD 1080") is null);
             var forwarded = Find(ServerKind.Ssh, "test-renamed");
             Check("forwards in config", forwarded?.Ssh.Forwards.SequenceEqual(new[] { "LocalForward 8080 localhost:80", "DynamicForward 1080" }) == true);
-            var badForward = new ServerDialog(this, catalog, forwarded).SubmitForTest("test-renamed", "10.9.9.9", "", "tester", 0, forwardLines: "X 1");
+            var badForward = new ServerDialog(this, catalog, forwarded).SubmitForTest("test-renamed", "10.9.9.9", "", "tester", 0, forwardLines: "L not-a-port");
             Check("bad forward refused: " + badForward, badForward != null);
             renamed = forwarded;
             Check("snippet saved", new SnippetDialog(this, catalog).SubmitForTest("Тест", "echo one\necho two") is null);
