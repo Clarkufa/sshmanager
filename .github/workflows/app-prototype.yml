@@ -56,7 +56,7 @@ jobs:
           sudo apt-get install -y -qq openssh-server gnome-keyring libsecret-tools dbus-x11 >/dev/null
           sudo useradd -m -s /bin/bash tester
           echo 'tester:Vnc-Test-2026' | sudo chpasswd
-          printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/99-test.conf >/dev/null
+          printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/00-test.conf >/dev/null  # first value wins in sshd: before 50-cloud-init.conf
           sudo systemctl restart ssh
           dbus-run-session -- sh -c 'echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a -s "-screen 0 1920x1080x24" pwsh -NoProfile -File tests/app/live-ssh.ps1 -Port 22 -VncPassword "" -RdpPassword ""'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
