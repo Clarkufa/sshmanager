@@ -176,11 +176,11 @@ internal static class SelfUpdate
                 ScheduleWindows(update, file);
                 break;
             case Kind.LinuxDeb:
-                CheckPackage("/usr/bin/dpkg-deb", new[] { "--showformat=${Package}\n${Version}", "--show", file }, new[] { "ssh-manager-desktop", update.Version });
+                CheckPackage("/usr/bin/dpkg-deb", new[] { "--showformat=${Package}\n${Version}", "--show", file }, new[] { "ssh-manager-desktop", PackageVersion(update.Version) });
                 SystemInstall("/usr/bin/apt-get", file);
                 break;
             case Kind.LinuxRpm:
-                CheckPackage("/usr/bin/rpm", new[] { "--query", "--package", "--queryformat", "%{NAME}\n%{VERSION}", file }, new[] { "ssh-manager-desktop", update.Version });
+                CheckPackage("/usr/bin/rpm", new[] { "--query", "--package", "--queryformat", "%{NAME}\n%{VERSION}", file }, new[] { "ssh-manager-desktop", PackageVersion(update.Version) });
                 SystemInstall("/usr/bin/dnf", file);
                 break;
             case Kind.LinuxFolder:
@@ -215,6 +215,9 @@ internal static class SelfUpdate
         if (!process.WaitForExit(seconds * 1000)) { process.Kill(); throw new IOException(Path.GetFileName(program) + " не ответил вовремя."); }
         if (process.ExitCode != 0) throw new IOException(Path.GetFileName(program) + " завершился с кодом " + process.ExitCode + ".");
     }
+
+    /// <summary>The DEB/RPM spelling of a version: 2.0.0-beta.3 is packaged as 2.0.0~beta.3 (app/packaging/linux.sh).</summary>
+    internal static string PackageVersion(string version) => version.Replace('-', '~');
 
     private static void CheckPackage(string tool, string[] arguments, string[] expected)
     {

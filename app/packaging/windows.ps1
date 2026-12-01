@@ -6,7 +6,9 @@
 param(
     [Parameter(Mandatory)] [string]$Version,
     [string]$Output = 'build/app-release',
-    [string]$Python = 'python'
+    [string]$Python = 'python',
+    # Betas ship the portable EXE only: an MSI of 2.0.0-beta.N would carry the same installer version as 2.0.0.
+    [switch]$NoMsi
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '../..')
@@ -23,9 +25,12 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 $exe = Join-Path $Output 'SshManager.exe'
 Copy-Item (Join-Path $publish 'RemoteManager.exe') $exe -Force
 $info = (Get-Item $exe).VersionInfo
-if ($info.ProductName -ne 'SSH Manager' -or $info.FileVersion -ne "$Version.0") { throw "SshManager.exe has product «$($info.ProductName)», version $($info.FileVersion)." }
+$numeric = ($Version -split '-')[0]   # file versions have no beta suffix
+if ($info.ProductName -ne 'SSH Manager' -or $info.FileVersion -ne "$numeric.0") { throw "SshManager.exe has product «$($info.ProductName)», version $($info.FileVersion)." }
 & $exe --pty-selftest | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'The PTY self-test failed.' }
-& $Python (Join-Path $root 'installer/package.py') $exe (Join-Path $Output 'SshManagerSetup.msi') "$Version.0"
-if ($LASTEXITCODE -ne 0) { throw 'The MSI build failed.' }
+if (-not $NoMsi) {
+    & $Python (Join-Path $root 'installer/package.py') $exe (Join-Path $Output 'SshManagerSetup.msi') "$numeric.0"
+    if ($LASTEXITCODE -ne 0) { throw 'The MSI build failed.' }
+}
 Get-ChildItem $Output -File | Select-Object Name, Length | Format-Table | Out-Host

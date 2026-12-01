@@ -71,11 +71,14 @@ jobs:
         run: dotnet test app/RemoteManager.Core.Tests -c Release
       - name: EXE and MSI
         shell: pwsh
-        run: ./app/packaging/windows.ps1 -Version $env:VERSION -Output build/app-release -Python python
+        env:
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: ./app/packaging/windows.ps1 -Version $env:VERSION -Output build/app-release -Python python -NoMsi:($env:PRERELEASE -eq 'true')
       - name: Screens and save test on the packaged EXE
         shell: pwsh
         run: ./tests/app/render.ps1 -Exe build/app-release/SshManager.exe -Out build/shots
       - name: 1.20 updates itself to this version (MSI and portable)
+        if: needs.check.outputs.prerelease != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,7 +125,7 @@ jobs:
           sudo apt-get install -y -qq ./build/old/SSH-Manager-Linux.deb >/dev/null
           test -d /usr/lib/ssh-manager/ssh_manager
           # The 1.x updater checks the package name and version, then installs it with apt-get.
-          test "$(dpkg-deb --showformat='${Package} ${Version}' --show build/app-release/SSH-Manager-Linux.deb)" = "ssh-manager-desktop $VERSION"
+          test "$(dpkg-deb --showformat='${Package} ${Version}' --show build/app-release/SSH-Manager-Linux.deb)" = "ssh-manager-desktop $(printf '%s' "$VERSION" | tr '-' '~')"
           sudo apt-get install -y -qq ./build/app-release/SSH-Manager-Linux.deb >/dev/null
           test ! -e /usr/lib/ssh-manager/ssh_manager
           file /usr/lib/ssh-manager/ssh-manager | grep -q ELF
@@ -130,7 +133,7 @@ jobs:
             set -ex
             dnf install -y -q /build/old/SSH-Manager-Linux.rpm >/dev/null
             test "$(rpm -q --qf "%{NAME} %{ARCH}" ssh-manager-desktop)" = "ssh-manager-desktop noarch"
-            test "$(rpm -q --package --qf "%{NAME} %{VERSION} %{ARCH}" /build/app-release/SSH-Manager-Linux.rpm)" = "ssh-manager-desktop '$VERSION' noarch"
+            test "$(rpm -q --package --qf "%{NAME} %{VERSION} %{ARCH}" /build/app-release/SSH-Manager-Linux.rpm)" = "ssh-manager-desktop '$(printf '%s' "$VERSION" | tr '-' '~')' noarch"
             dnf install -y -q /build/app-release/SSH-Manager-Linux.rpm >/dev/null
             test ! -e /usr/share/ssh-manager/ssh_manager
             /usr/bin/ssh-manager --pty-selftest'
@@ -219,7 +222,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          files="SshManagerSetup.msi SshManager.exe SSH-Manager-macOS.dmg SSH-Manager-Linux.deb SSH-Manager-Linux.rpm SSH-Manager-Linux.tar.gz"
+          files="SshManager.exe SSH-Manager-macOS.dmg SSH-Manager-Linux.deb SSH-Manager-Linux.rpm SSH-Manager-Linux.tar.gz"
+          # Betas have no MSI (it would carry the same installer version as the release).
+          if [ "$PRERELEASE" != "true" ]; then files="SshManagerSetup.msi $files"; fi
+          count=$(echo $files | wc -w)
           for name in $files; do
             size=$(stat -c %s "dist/$name")
             test "$size" -le $((64 * 1024 * 1024)) || { echo "$name is $size bytes; the 1.x updaters take at most 64 MB"; exit 1; }
@@ -231,10 +237,10 @@ jobs:
           # The updaters need every file, each with its SHA-256 digest, before anyone can see the release.
           for attempt in 1 2 3 4 5 6; do
             assets=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[] | select(.state == "uploaded" and (.digest // "" | startswith("sha256:")))] | length')
-            [ "$assets" = 6 ] && break
+            [ "$assets" = "$count" ] && break
             sleep 10
           done
-          test "$assets" = 6 || { echo "The draft has $assets checked files instead of 6"; exit 1; }
+          test "$assets" = "$count" || { echo "The draft has $assets checked files instead of $count"; exit 1; }
           for name in $files; do
             expected="sha256:$(sha256sum "dist/$name" | cut -d' ' -f1)"
             actual=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$name\") | .digest")

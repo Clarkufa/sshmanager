@@ -7,6 +7,8 @@
 #   sh app/packaging/linux.sh 2.0.0 build/app-release
 set -eu
 version=$1
+# Packages write a beta as 2.0.0~beta.3: the tilde sorts it before 2.0.0 in dpkg and rpm (a hyphen is not allowed in rpm).
+package_version=$(printf '%s' "$version" | tr '-' '~')
 output=${2:-build/app-release}
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 mkdir -p "$output"
@@ -45,7 +47,7 @@ files "$pkg" /usr/lib/ssh-manager
 install -d "$pkg/DEBIAN"
 cat > "$pkg/DEBIAN/control" <<EOF
 Package: ssh-manager-desktop
-Version: $version
+Version: $package_version
 Section: net
 Priority: optional
 Architecture: amd64
@@ -69,7 +71,7 @@ cat > "$rpm/SPECS/ssh-manager.spec" <<EOF
 %define __strip /bin/true
 %define debug_package %{nil}
 Name:           ssh-manager-desktop
-Version:        $version
+Version:        $package_version
 Release:        1
 Summary:        Remote Manager: SSH, SFTP, RDP and VNC connections
 License:        MIT
@@ -98,5 +100,5 @@ cp -a $rpm/root/. %{buildroot}/
 /usr/share/icons/hicolor/256x256/apps/ssh-manager.png
 EOF
 rpmbuild -bb --define "_topdir $rpm" "$rpm/SPECS/ssh-manager.spec"
-install -m 0644 "$rpm/RPMS/noarch/ssh-manager-desktop-$version-1.noarch.rpm" "$output/SSH-Manager-Linux.rpm"
+install -m 0644 "$rpm/RPMS/noarch/ssh-manager-desktop-$package_version-1.noarch.rpm" "$output/SSH-Manager-Linux.rpm"
 ls -la "$output"
