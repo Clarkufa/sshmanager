@@ -18,6 +18,7 @@ internal sealed class ServerColumn : Border
     private ServerKind? kind;
     private ServerItem selected;
 
+    internal ServerCatalog Catalog => catalog;
     public event Action<ServerItem> Open;
     /// <summary>«⋯» of the column: the window shows import, backups and known hosts.</summary>
     public event Action<Control> MenuRequested;

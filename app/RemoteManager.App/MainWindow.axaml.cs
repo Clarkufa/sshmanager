@@ -620,6 +620,9 @@ public partial class MainWindow : Window
         panel.Session?.Content.Focus();
     }
 
+    /// <summary>UI tests: sign-in and password questions count as cancelled (no modal window that nobody closes).</summary>
+    internal static bool NoPromptsForTests;
+
     /// <summary>Live tests only: accept the bench's self-signed RDP certificate without asking.</summary>
     private bool trustCertificatesForTest;
 
@@ -627,7 +630,7 @@ public partial class MainWindow : Window
     private ISessionView OpenRdp(ServerItem item, bool newPanel = false)
     {
         Func<string, string, string, Task<(string User, string Domain, string Password)?>> login =
-            (name, address, user) => RdpLogonDialog.Ask(this, name, address, user, item.Rdp.Domain);
+            (name, address, user) => NoPromptsForTests ? Task.FromResult<(string, string, string)?>(null) : RdpLogonDialog.Ask(this, name, address, user, item.Rdp.Domain);
         ISessionView body;
         Action connect;
         if (OperatingSystem.IsWindows())
@@ -666,7 +669,7 @@ public partial class MainWindow : Window
     {
         var view = new Desktop.VncView(item, customSsh ? catalog.ConfigPath : null)
         {
-            AskPassword = () => AskDialog.Input(this, "Пароль VNC", "Пароль для «" + item.Name + "». Сохранить его можно в окне сервера.", "", "Подключиться", secret: true),
+            AskPassword = () => NoPromptsForTests ? Task.FromResult<string>(null) : AskDialog.Input(this, "Пароль VNC", "Пароль для «" + item.Name + "». Сохранить его можно в окне сервера.", "", "Подключиться", secret: true),
         };
         int same = sessions.Count(session => ReferenceEquals(session.Server, item));
         var opened = new Session(item, same == 0 ? item.Name : item.Name + " #" + (same + 1), view);

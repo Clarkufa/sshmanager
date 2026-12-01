@@ -130,9 +130,22 @@ internal abstract class Dialog : Window
 
     public static Control Field(string label, Control input, string hint = null)
     {
+        // A form built again (the SSH / RDP / VNC switch) reuses its inputs: take each out of its old place first,
+        // or Avalonia refuses a second parent and the window crashed.
+        Detach(input);
         var panel = new StackPanel { Spacing = 6, Children = { UiKit.Text(label, 12, FontWeight.SemiBold, "Muted"), input } };
         if (hint != null) panel.Children.Add(UiKit.Text(hint, 12, color: "Muted").With(text => text.TextWrapping = TextWrapping.Wrap));
         return panel;
+    }
+
+    public static void Detach(Control control)
+    {
+        switch (control.Parent)
+        {
+            case Panel panel: panel.Children.Remove(control); break;
+            case Decorator decorator: decorator.Child = null; break;
+            case ContentControl content: content.Content = null; break;
+        }
     }
 
     /// <summary>Fields side by side, e.g. «Адрес» and «Порт» with columns "*,110".</summary>

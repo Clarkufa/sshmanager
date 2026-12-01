@@ -31,6 +31,7 @@ public class WindowTests : IDisposable
 
     public WindowTests()
     {
+        MainWindow.NoPromptsForTests = true;
         CopyFolder(Path.Combine(Root, "app", "demo", "settings"), settings);
         window = new MainWindow(new[] { "--ssh-dir", Path.Combine(Root, "app", "demo", "ssh"), "--settings-dir", settings, "--no-status" }) { Width = 1280, Height = 720 };
         window.Show();
@@ -88,6 +89,23 @@ public class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ServerDialogSwitchesBetweenTypes()
+    {
+        var dialog = new ServerDialog(window, Find<ServerColumn>().Catalog);
+        dialog.Show(window);
+        Settle();
+        foreach (var kind in new[] { "RDP", "VNC", "SSH", "RDP" })
+        {
+            var segment = dialog.GetVisualDescendants().OfType<Button>().First(button => Equals(button.Content, kind));
+            dialog.MouseDown(segment.TranslatePoint(new Point(segment.Bounds.Width / 2, segment.Bounds.Height / 2), dialog)!.Value, MouseButton.Left);
+            dialog.MouseUp(segment.TranslatePoint(new Point(segment.Bounds.Width / 2, segment.Bounds.Height / 2), dialog)!.Value, MouseButton.Left);
+            Settle();
+        }
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Домен"); // the RDP form
+        dialog.Close();
+    }
+
+    [AvaloniaFact]
     public void StartPageScrollsWithTheWheel()
     {
         var start = Find<StartPage>();
@@ -122,8 +140,10 @@ public class WindowTests : IDisposable
     [AvaloniaFact]
     public void SessionsHaveAMenuAndCloseWithThePanel()
     {
-        Click(Center(ServerRow("db-main")));
-        Click(Center(ServerRow("db-main")));
+        // An RDP server: its session appears on every system without the pty helper the test folder lacks
+        // (it ends at once there, which is fine for the menu and «×»).
+        Click(Center(ServerRow("office-pc")));
+        Click(Center(ServerRow("office-pc")));
         var sessions = Find<SessionsColumn>();
         var row = sessions.GetVisualDescendants().OfType<Button>().First(button => button.Classes.Contains("row"));
         bool asked = false;
