@@ -11,7 +11,7 @@ Remote Manager (раньше — SSH Manager) собирает подключе�
 - **MSI** для обычной установки. [Скачать установщик](https://github.com/Clarkufa/sshmanager/releases/latest/download/SshManagerSetup.msi)
 - **EXE** для запуска без установки. [Скачать переносную версию](https://github.com/Clarkufa/sshmanager/releases/latest/download/SshManager.exe)
 
-### macOS 14 Sonoma и новее
+### macOS 12 Monterey и новее
 
 Один DMG подходит для Mac с Apple Silicon (серия M) и Intel. Откройте образ и перетащите приложение в папку **Программы**. Сборка выпущена без нотаризации Apple, поэтому при первом запуске macOS может запросить подтверждение. [Скачать DMG](https://github.com/Clarkufa/sshmanager/releases/latest/download/SSH-Manager-macOS.dmg) · [Инструкция для macOS](macos/README.md)
 
@@ -19,13 +19,20 @@ Remote Manager (раньше — SSH Manager) собирает подключе�
 
 - **Debian и Ubuntu.** Скачайте пакет DEB и откройте его в менеджере пакетов или установите через `apt`. [Скачать DEB](https://github.com/Clarkufa/sshmanager/releases/latest/download/SSH-Manager-Linux.deb)
 - **Fedora.** Установите пакет командой `sudo dnf install ./SSH-Manager-Linux.rpm`. [Скачать RPM](https://github.com/Clarkufa/sshmanager/releases/latest/download/SSH-Manager-Linux.rpm)
-- **Другие дистрибутивы.** Распакуйте архив, установите зависимости и запустите `./ssh-manager`. [Скачать TAR.GZ](https://github.com/Clarkufa/sshmanager/releases/latest/download/SSH-Manager-Linux.tar.gz) · [Инструкция и зависимости для Linux](linux/README.md)
+- **Другие дистрибутивы (x86_64).** Распакуйте архив и запустите `./ssh-manager`. [Скачать TAR.GZ](https://github.com/Clarkufa/sshmanager/releases/latest/download/SSH-Manager-Linux.tar.gz) · [Инструкция и зависимости для Linux](linux/README.md)
 
 Приложение само проверяет обновления и устанавливает их после подтверждения. Имена файлов и команда `ssh-manager` остались прежними, поэтому установленные версии обновляются как обычно.
 
-### Remote Manager 2.0 (бета)
+### Что нового в 2.0
 
-Новое приложение с одним интерфейсом для Windows, macOS и Linux: поиск и палитра команд (Ctrl+F), карточки серверов с доступностью, разделение окна на две панели. Бета ставится рядом с 1.x и пользуется теми же серверами, настройками и паролями. Автообновление 1.x её не предлагает. Сборки лежат на [странице релизов](https://github.com/Clarkufa/sshmanager/releases) с пометкой «Pre-release»; что в них нового — в заметках к [первой](docs/releases/2.0.0-beta.1.md) и [второй](docs/releases/2.0.0-beta.2.md) бете.
+Remote Manager 2.0 — одно приложение с общим интерфейсом для Windows, macOS и Linux. В нём есть:
+- поиск и палитра команд по Ctrl+F (на macOS ⌘F);
+- карточки серверов с проверкой доступности;
+- разделение окна на две панели;
+- встроенный VNC на всех системах, встроенный RDP в Windows;
+- файлы с правкой в программах компьютера.
+
+Версии 1.x обновляются до 2.0 из приложения, серверы, пароли и настройки остаются на месте. Подробности — в [заметках к выпуску](docs/releases/2.0.0.md).
 
 ## Окно приложения
 

@@ -91,6 +91,19 @@ public partial class MainWindow : Window
 
         // Posted: closing the window inside Opened, before the app lifetime has started, throws.
         if (Option(args, "--save-test") is { } saveReport) Opened += (_, _) => Dispatcher.UIThread.Post(() => SaveTest(saveReport), DispatcherPriority.Background);
+        // `--rdp-live-test REPORT`: only the RDP part (RM_TEST_RDP_PASSWORD, RM_TEST_RDP_HOST), e.g. in WSL.
+        if (Option(args, "--rdp-live-test") is { } rdpReport) Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
+        {
+            var lines = new List<string>();
+            await RdpLiveTest((what, ok) => lines.Add((ok ? "ok   " : "FAIL ") + what), async (condition, seconds) =>
+            {
+                var until = DateTime.UtcNow.AddSeconds(seconds);
+                while (DateTime.UtcNow < until) { if (condition()) return true; await Task.Delay(100); }
+                return condition();
+            });
+            File.WriteAllLines(rdpReport, lines);
+            Close();
+        }, DispatcherPriority.Background);
         if (Option(args, "--ssh-live-test") is { } liveReport) Opened += (_, _) => Dispatcher.UIThread.Post(async () => await SshLiveTest(liveReport), DispatcherPriority.Background);
         int test = Array.IndexOf(args, "--echo-test");
         if (test >= 0 && test + 1 < args.Length)
@@ -139,7 +152,7 @@ public partial class MainWindow : Window
                 Screenshot(this, shot);
                 Close();
             };
-        bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test");
+        bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test" or "--rdp-live-test");
         if (!testRun) SetUpTray();
         if (args.Length == 0) SingleInstance.Listen(() => Dispatcher.UIThread.Post(ShowFromTray));
         UpdateButton.Click += async (_, _) => await InstallUpdate();
@@ -933,7 +946,7 @@ public partial class MainWindow : Window
     private async Task RdpLiveTest(Action<string, bool> Check, Func<Func<bool>, int, Task<bool>> WaitFor)
     {
         string secret = Environment.GetEnvironmentVariable("RM_TEST_RDP_PASSWORD");
-        if (string.IsNullOrEmpty(secret) || !OperatingSystem.IsWindows()) { Check("rdp: skipped (Windows with RM_TEST_RDP_PASSWORD only)", true); return; }
+        if (string.IsNullOrEmpty(secret)) { Check("rdp: skipped (no RM_TEST_RDP_PASSWORD)", true); return; }
         var profile = new RdpProfile(Guid.NewGuid().ToString("N"), "rdp-bench", Environment.GetEnvironmentVariable("RM_TEST_RDP_HOST") ?? "127.0.0.1", 3390, "tester", "", null);
         new GroupFile(catalog.TabsFile).Update(groups => groups.SaveDesktop(profile, false));
         Reload();
@@ -942,8 +955,19 @@ public partial class MainWindow : Window
         {
             RdpPasswords.Set(profile, secret);
             var item = catalog.Servers.First(server => server.Kind == ServerKind.Rdp && server.Name == "rdp-bench");
-            var view = (Desktop.RdpView)OpenRdp(item);
+            var body = OpenRdp(item);
             var session = sessions.Last();
+            if (body is Desktop.ExternalRdp)
+            {
+                // Linux and macOS: FreeRDP's own window. A wrong password or certificate ends it within seconds.
+                await Task.Delay(15000);
+                Check("rdp (FreeRDP window): still connected after 15 s" + (session.Running ? "" : ": " + body.EndMessage), session.Running);
+                Screenshot(Path.Combine(Path.GetTempPath(), "rm-live-rdp.png"));
+                CloseSession(session);
+                Check("rdp (FreeRDP window): closed with the session", !session.Running);
+                return;
+            }
+            var view = (Desktop.RdpView)body;
             Check("rdp: desktop received", await WaitFor(() => view.FrameSize.Width >= 640, 45));
             Check("rdp: session shown as connected", session.Running && session.State == "подключён");
             await Task.Delay(3000);
