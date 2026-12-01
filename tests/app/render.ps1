@@ -4,6 +4,8 @@
 #   pwsh tests/app/render.ps1 [-Exe path\to\RemoteManager(.exe)] [-Out folder]
 param(
     [string]$Exe,
+    # Also the dark theme (off by default: the light one covers the layout; colours rarely change).
+    [switch]$Dark,
     [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'rm-shots/matrix')
 )
 $ErrorActionPreference = 'Stop'
@@ -29,14 +31,14 @@ function Invoke-Shot([string]$Name, [string[]]$Extra) {
     if (-not (Test-Path $png) -or (Get-Item $png).Length -lt 10000) { $script:failed += "no screenshot: $Name" }
 }
 
-foreach ($theme in 'light', 'dark') {
-    $dark = if ($theme -eq 'dark') { @('--dark') } else { @() }
+foreach ($theme in @('light') + @(if ($Dark) { 'dark' })) {
+    $themeArgs = if ($theme -eq 'dark') { @('--dark') } else { @() }
     foreach ($scale in $scales.Keys) {
         $w, $h, $s = $scales[$scale]
         $size = @('--size', "${w}x$h", '--scale', $s)
-        Invoke-Shot "main-$theme-$scale" ($size + $dark)
-        Invoke-Shot "palette-$theme-$scale" ($size + $dark + @('--palette', 'web'))
-        foreach ($dialog in 'server', 'edit', 'rdp', 'settings', 'import', 'hosts') { Invoke-Shot "dialog-$dialog-$theme-$scale" ($size + @('--dialog', $dialog) + $dark) }
+        Invoke-Shot "main-$theme-$scale" ($size + $themeArgs)
+        Invoke-Shot "palette-$theme-$scale" ($size + $themeArgs + @('--palette', 'web'))
+        foreach ($dialog in 'server', 'edit', 'rdp', 'settings', 'import', 'hosts') { Invoke-Shot "dialog-$dialog-$theme-$scale" ($size + @('--dialog', $dialog) + $themeArgs) }
     }
 }
 

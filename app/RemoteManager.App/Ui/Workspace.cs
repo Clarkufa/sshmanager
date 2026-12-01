@@ -67,19 +67,28 @@ internal sealed class SessionsColumn : Border
 
     public event Action<Session> Show;
     public event Action NewSession;
+    /// <summary>«‹» of the column header.</summary>
+    public event Action HideRequested;
+    /// <summary>Right click on a session: the window shows its menu.</summary>
+    public event Action<Session, Control> MenuRequested;
 
     public SessionsColumn()
     {
         Width = 232;
         BorderThickness = new Thickness(0, 0, 1, 0);
         this.Res(BackgroundProperty, "Bg").Res(BorderBrushProperty, "Line");
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 16, 12, 8) };
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(16, 16, 12, 8) };
         head.Children.Add(title);
         var add = new Button { Content = "+", Classes = { "quiet" }, Width = 28, Height = 28, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center };
         ToolTip.SetTip(add, "Новый сеанс");
         add.Click += (_, _) => NewSession?.Invoke();
         Grid.SetColumn(add, 1);
         head.Children.Add(add);
+        var hide = new Button { Content = "‹", Classes = { "quiet" }, Width = 28, Height = 28, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center };
+        ToolTip.SetTip(hide, "Скрыть колонку «Сеансы» (вернуть — меню «⋯» у «Серверов» или Ctrl+F)");
+        hide.Click += (_, _) => HideRequested?.Invoke();
+        Grid.SetColumn(hide, 2);
+        head.Children.Add(hide);
         var layout = new DockPanel();
         DockPanel.SetDock(head, Dock.Top);
         layout.Children.Add(head);
@@ -107,6 +116,8 @@ internal sealed class SessionsColumn : Border
             var button = UiKit.Flat(grid, "flat row");
             button.Classes.Set("selected", ReferenceEquals(session, shown));
             button.Click += (_, _) => Show?.Invoke(session);
+            button.ContextRequested += (_, e) => { MenuRequested?.Invoke(session, button); e.Handled = true; };
+            ToolTip.SetTip(button, "Правая кнопка — завершить, переподключить, открыть в новой панели");
             list.Children.Add(button);
         }
     }
@@ -152,7 +163,7 @@ internal sealed class WorkspacePanel : Border
         var split = new Button { Content = "Разделить", Classes = { "outline" }, Height = 26, FontSize = 12 };
         split.Click += (_, _) => Split?.Invoke(this);
         var close = new Button { Content = "×", Classes = { "quiet" }, Width = 26, Height = 26, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center };
-        ToolTip.SetTip(close, "Закрыть панель");
+        ToolTip.SetTip(close, "Завершить сеанс и закрыть панель");
         close.Click += (_, _) => Closed?.Invoke(this);
         commands.Click += (_, _) => Commands?.Invoke(this, commands);
         ToolTip.SetTip(commands, "Сохранённые команды");

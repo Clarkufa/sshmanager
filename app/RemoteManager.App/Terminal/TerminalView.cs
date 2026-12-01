@@ -28,11 +28,15 @@ public sealed class TerminalView : Control, RemoteManager.Ui.ISessionView
     private static readonly IPen CursorPen = new Pen(new SolidColorBrush(Color.Parse("#93B4FF")), 2);
     private static readonly IPen CursorPenIdle = new Pen(new SolidColorBrush(Color.Parse("#93B4FF")), 1);
     private const double Inset = 10;
-    private static readonly FontFamily Mono = new("JetBrains Mono, Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace");
+    public const string DefaultFonts = "JetBrains Mono, Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace";
 
-    private readonly Typeface normal = new(Mono), bold = new(Mono, FontStyle.Normal, FontWeight.Bold);
+    /// <summary>«Настройки → Терминал» for new terminals: a font name (empty: the default list) and points.</summary>
+    public static string Font = "";
+    public static double Points = SshManager.Preferences.DefaultTerminalSize;
+
+    private Typeface normal, bold;
     private readonly Dictionary<string, IBrush> brushes = new();
-    private double fontSize = 14, cellWidth, lineHeight;
+    private double fontSize, cellWidth, lineHeight;
     private TerminalScreen screen;
     private IPty pty;
     private TextRange selection;
@@ -59,7 +63,7 @@ public sealed class TerminalView : Control, RemoteManager.Ui.ISessionView
         Focusable = true;
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Ibeam);
-        MeasureCell();
+        ApplyFont(Font, Points);
         fallback = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background, (_, _) => Pump());
     }
 
@@ -96,10 +100,26 @@ public sealed class TerminalView : Control, RemoteManager.Ui.ISessionView
         return new PixelSize(Math.Max(2, (int)((bounds.Width - Inset * 2) / cellWidth)), Math.Max(2, (int)((bounds.Height - Inset * 2) / lineHeight)));
     }
 
+    /// <summary>Font and size from the settings (points as in 1.x: 11 pt is about 14.7 screen points); the grid follows.</summary>
+    public void ApplyFont(string font, double points)
+    {
+        var family = new FontFamily(string.IsNullOrWhiteSpace(font) ? DefaultFonts : font.Trim() + ", " + DefaultFonts);
+        normal = new Typeface(family);
+        bold = new Typeface(family, FontStyle.Normal, FontWeight.Bold);
+        fontSize = Math.Clamp(points, 6, 48) * 96 / 72;
+        MeasureCell();
+        FitGrid();
+    }
+
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
-        if (screen == null) return;
+        FitGrid();
+    }
+
+    private void FitGrid()
+    {
+        if (screen == null) { InvalidateVisual(); return; }
         var size = GridSize();
         if (size.Width == screen.Engine.VisibleColumns && size.Height == screen.Engine.VisibleRows) return;
         screen.Engine.ResizeView(size.Width, size.Height);

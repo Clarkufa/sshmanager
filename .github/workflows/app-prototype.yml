@@ -35,7 +35,9 @@ jobs:
         run: dotnet build app/RemoteManager.App -c Release
       - name: Core tests
         shell: bash
-        run: dotnet test app/RemoteManager.Core.Tests -c Release --logger "console;verbosity=normal"
+        run: |
+          dotnet test app/RemoteManager.Core.Tests -c Release --logger "console;verbosity=normal"
+          dotnet test app/RemoteManager.App.Tests -c Release --logger "console;verbosity=normal"
       - name: PTY self-test
         shell: bash
         run: |

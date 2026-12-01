@@ -10,6 +10,9 @@ namespace RemoteManager.Ui;
 /// <summary>The workspace without sessions (mockup A): server cards with status, last connection and actions.</summary>
 internal sealed class StartPage : ScrollViewer
 {
+    // A subclass gets no control theme of its own: without this it had no ScrollViewer template and did not scroll.
+    protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
     private readonly ServerCatalog catalog;
     private readonly TextBlock summary = UiKit.Text("", 14, color: "Muted");
     private readonly UniformGrid cards = new() { Columns = 3 };
@@ -19,7 +22,8 @@ internal sealed class StartPage : ScrollViewer
     public event Action<ServerItem> Connect;
     public event Action<ServerItem> Files;
     public event Action AddServer;
-    public event Action<ServerItem> Edit;
+    /// <summary>«⋯» of a card: the window shows the server menu under it.</summary>
+    public event Action<ServerItem, Control> Menu;
 
     public StartPage(ServerCatalog catalog)
     {
@@ -134,8 +138,8 @@ internal sealed class StartPage : ScrollViewer
             actions.Children.Add(files);
         }
         var more = new Button { Content = "⋯", Classes = { "outline" }, Width = 34 };
-        more.Click += (_, _) => Edit?.Invoke(item);
-        ToolTip.SetTip(more, "Изменить или удалить");
+        more.Click += (_, _) => Menu?.Invoke(item, more);
+        ToolTip.SetTip(more, "Действия с сервером");
         Grid.SetColumn(more, 2);
         actions.Children.Add(more);
 

@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using RemoteManager.Catalog;
 using RemoteManager.Files;
+using RemoteManager.Terminal;
 using RemoteManager.Ui;
 using SshManager;
 
@@ -45,6 +46,7 @@ public partial class MainWindow : Window
         }
         catalog = new ServerCatalog(sshDirectory ?? SshManager.Terminal.SshDirectory, tabs);
         catalog.Load();
+        ApplyTerminalFont();
 
         servers = new ServerColumn(catalog);
         DockPanel.SetDock(servers, Dock.Left);
@@ -58,7 +60,11 @@ public partial class MainWindow : Window
         start.Connect += item => OpenServer(item);
         start.Files += item => OpenFiles(item);
         start.AddServer += () => EditServer(null);
-        start.Edit += item => EditServer(item);
+        start.Menu += (item, anchor) => ServerMenu(item).ShowAt(anchor);
+        servers.ServerMenuRequested += (item, anchor) => ServerMenu(item).ShowAt(anchor, showAtPointer: true);
+        sessionsColumn.MenuRequested += (session, anchor) => SessionMenu(session).ShowAt(anchor, showAtPointer: true);
+        sessionsColumn.HideRequested += () => SetSessionsVisible(false);
+        sessionsColumn.IsVisible = !ReadUiFlag("sessions-hidden");
         sessionsColumn.Show += ShowSession;
         sessionsColumn.NewSession += () => servers.FocusSearch();
         AddButton.Click += (_, _) => EditServer(null);
@@ -92,6 +98,14 @@ public partial class MainWindow : Window
         Closed += (_, _) => { foreach (var session in sessions) session.Body.Stop(); };
 
         // Posted: closing the window inside Opened, before the app lifetime has started, throws.
+        // `--layout-test REPORT`: sizes of the start page scroller (debugging).
+        if (Option(args, "--layout-test") is { } layoutReport) Opened += async (_, _) =>
+        {
+            Width = 1280; Height = 720;
+            await Task.Delay(1500);
+            File.WriteAllText(layoutReport, $"start bounds {start.Bounds} extent {start.Extent} viewport {start.Viewport} offset {start.Offset} template {start.Presenter?.GetType().Name ?? "none"} vbar {start.VerticalScrollBarVisibility}\nworkspace {Workspace.Bounds} child {Workspace.Child?.GetType().Name}\n");
+            Close();
+        };
         if (Option(args, "--save-test") is { } saveReport) Opened += (_, _) => Dispatcher.UIThread.Post(() => SaveTest(saveReport), DispatcherPriority.Background);
         // `--rdp-live-test REPORT`: only the RDP part (RM_TEST_RDP_PASSWORD, RM_TEST_RDP_HOST), e.g. in WSL.
         if (Option(args, "--rdp-live-test") is { } rdpReport) Opened += (_, _) => Dispatcher.UIThread.Post(async () =>
@@ -154,7 +168,7 @@ public partial class MainWindow : Window
                 Screenshot(this, shot);
                 Close();
             };
-        bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test" or "--rdp-live-test");
+        bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test" or "--rdp-live-test" or "--layout-test");
         if (!testRun) SetUpTray();
         if (args.Length == 0) SingleInstance.Listen(() => Dispatcher.UIThread.Post(ShowFromTray));
         UpdateButton.Click += async (_, _) => await InstallUpdate();
@@ -248,6 +262,29 @@ public partial class MainWindow : Window
         }
     }
 
+    // --- the «Сеансы» column can be hidden (remembered in ui-2.flags next to tabs.xml, a 2.0-only file) ---------
+
+    private string UiFlags => Path.Combine(Path.GetDirectoryName(catalog.TabsFile)!, "ui-2.flags");
+
+    private bool ReadUiFlag(string name)
+    {
+        try { return File.Exists(UiFlags) && File.ReadAllLines(UiFlags).Contains(name); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private void SetSessionsVisible(bool visible)
+    {
+        sessionsColumn.IsVisible = visible;
+        try
+        {
+            var flags = File.Exists(UiFlags) ? File.ReadAllLines(UiFlags).Where(line => line != "sessions-hidden").ToList() : new List<string>();
+            if (!visible) flags.Add("sessions-hidden");
+            Directory.CreateDirectory(Path.GetDirectoryName(UiFlags)!);
+            File.WriteAllLines(UiFlags, flags);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { StatusLeft.Text = error.Message; }
+    }
+
     // --- «⋯» of «Серверы»: import, backups, known hosts ---------------------------------------------------
 
     private MenuFlyout DataMenu()
@@ -261,6 +298,8 @@ public partial class MainWindow : Window
         Add("Импорт резервной копии…", () => RunBackup(async () => { if (await Backups.Import(this, catalog)) Reload(); }));
         menu.Items.Add(new Separator());
         Add("Известные хосты…", ShowKnownHosts);
+        menu.Items.Add(new Separator());
+        Add(sessionsColumn.IsVisible ? "Скрыть колонку «Сеансы»" : "Показать колонку «Сеансы»", () => SetSessionsVisible(!sessionsColumn.IsVisible));
         return menu;
     }
 
@@ -325,10 +364,19 @@ public partial class MainWindow : Window
         Reload();
     }
 
+    /// <summary>«Настройки → Терминал» for new terminals and the open ones.</summary>
+    private void ApplyTerminalFont()
+    {
+        TerminalView.Font = catalog.Groups.Preferences.TerminalFont;
+        TerminalView.Points = catalog.Groups.Preferences.TerminalSize;
+        foreach (var session in sessions) session.View?.ApplyFont(TerminalView.Font, TerminalView.Points);
+    }
+
     /// <summary>After a dialog changed config or tabs.xml: read both again and redraw the columns and cards.</summary>
     private void Reload()
     {
         catalog.Load();
+        ApplyTerminalFont();
         servers.Refresh();
         start.Refresh();
         status.CheckNow();
@@ -374,6 +422,7 @@ public partial class MainWindow : Window
         Action("Экспорт резервной копии", "Серверы, ключи и пароли в один файл", "", () => RunBackup(() => Backups.Export(this, catalog)));
         Action("Импорт резервной копии", "Восстановить из .sshbackup или .zip", "", () => RunBackup(async () => { if (await Backups.Import(this, catalog)) Reload(); }));
         Action("Известные хосты", "Ключи серверов в known_hosts", "", ShowKnownHosts);
+        Action(sessionsColumn.IsVisible ? "Скрыть колонку «Сеансы»" : "Показать колонку «Сеансы»", "Оформление окна", "", () => SetSessionsVisible(!sessionsColumn.IsVisible));
         if (update != null) Action("Обновить до " + update.Version, "Скачать и установить новую версию", "", () => _ = InstallUpdate());
         if (panels.Count == 1) Action("Разделить окно", "Вторая панель справа", "", () => { NewPanel(); ShowWorkspace(); });
         if (panels.Count > 0) Action("Закрыть панель", "Активная панель", "", () => ClosePanel(active));
@@ -633,6 +682,68 @@ public partial class MainWindow : Window
         return view;
     }
 
+    // --- context menus of servers and sessions (right click, «⋯» of a card) ---------------------------------
+
+    private static MenuItem Item(string text, Action run, bool enabled = true)
+    {
+        var item = new MenuItem { Header = text, IsEnabled = enabled };
+        item.Click += (_, _) => run();
+        return item;
+    }
+
+    private MenuFlyout ServerMenu(ServerItem item)
+    {
+        var menu = new MenuFlyout();
+        menu.Items.Add(Item("Подключиться", () => OpenServer(item)));
+        menu.Items.Add(Item("Подключиться в новой панели", () => { NewPanel(); OpenServer(item); }));
+        if (item.Kind == ServerKind.Ssh) menu.Items.Add(Item("Файлы", () => OpenFiles(item, newPanel: sessions.Count > 0)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Изменить…", () => EditServer(item)));
+        menu.Items.Add(Item(item.Favorite ? "Убрать из избранного" : "В избранное", () => ChangeGroups(groups => groups.ToggleFavorite(item.Key))));
+        var tabs = new MenuItem { Header = "Во вкладку" };
+        foreach (var (id, name) in new[] { ((string)null, "Без вкладки") }.Concat(catalog.Groups.Items.Select(group => (group.Id, group.Name))))
+        {
+            var target = id;
+            var entry = Item((item.TabId == id ? "✓ " : "") + name, () => ChangeGroups(groups =>
+            {
+                if (item.Kind == ServerKind.Rdp) groups.MoveDesktop(item.Rdp.Id, target);
+                else if (item.Kind == ServerKind.Vnc) groups.MoveVnc(item.Vnc.Id, target);
+                else groups.Move(item.Name, target);
+            }), item.TabId != id);
+            tabs.Items.Add(entry);
+        }
+        menu.Items.Add(tabs);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Удалить…", () => DeleteServer(item)));
+        return menu;
+    }
+
+    private void ChangeGroups(Action<SshManager.Groups> change)
+    {
+        try { new GroupFile(catalog.TabsFile).Update(change); Reload(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException) { StatusLeft.Text = error.Message; }
+    }
+
+    private async void DeleteServer(ServerItem item)
+    {
+        string where = item.Kind == ServerKind.Ssh ? "Строка Host будет удалена из " + catalog.ConfigPath + "." : "Профиль будет удалён из настроек приложения.";
+        if (await AskDialog.Show(this, "Удалить «" + item.Name + "»?", where + " Вернуть его можно только из резервной копии.", "Удалить", "Отмена") != 0) return;
+        try { new ServerDialog(this, catalog, item).DeleteForTest(); Reload(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { StatusLeft.Text = error.Message; }
+    }
+
+    private MenuFlyout SessionMenu(Session session)
+    {
+        var menu = new MenuFlyout();
+        menu.Items.Add(Item("Показать", () => ShowSession(session)));
+        menu.Items.Add(Item("Показать в новой панели", () => { NewPanel(); ShowSession(session); }, panels.Count < 2 || !panels.Any(panel => ReferenceEquals(panel.Session, session))));
+        if (!session.Running && session.Reconnect != null) menu.Items.Add(Item("Переподключить", session.Reconnect));
+        menu.Items.Add(Item("Ещё один сеанс", () => { if (session.Body is FilesView) OpenFiles(session.Server); else OpenServer(session.Server); }));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(session.Running ? "Завершить сеанс" : "Закрыть сеанс", () => CloseSession(session)));
+        return menu;
+    }
+
     private void SessionEnded(Session session)
     {
         if (catalog.Groups.Preferences.AutoReconnect && session.Lost && session.Reconnect != null &&
@@ -653,7 +764,9 @@ public partial class MainWindow : Window
         session.ReconnectAt = null;
         session.Body.Stop();
         sessions.Remove(session);
-        foreach (var panel in panels) if (ReferenceEquals(panel.Session, session)) panel.Show(null);
+        // Its panels close; with no session left the start page comes back.
+        foreach (var panel in panels.Where(panel => ReferenceEquals(panel.Session, session)).ToList()) ClosePanel(panel);
+        if (sessions.Count == 0) foreach (var panel in panels.ToList()) ClosePanel(panel);
         RefreshSessions();
     }
 
@@ -671,7 +784,8 @@ public partial class MainWindow : Window
         var panel = new WorkspacePanel();
         panel.Activated += Activate;
         panel.Split += _ => { if (panels.Count < 2) Activate(AddPanel()); ShowWorkspace(); };
-        panel.Closed += ClosePanel;
+        // «×» of a panel ends its session too (closing only the panel left the session running unseen).
+        panel.Closed += closing => { if (closing.Session != null) CloseSession(closing.Session); else ClosePanel(closing); };
         panel.CloseSession += CloseSession;
         panel.Files += session => OpenFiles(session.Server, newPanel: true, desktop: session.Body as Desktop.VncView);
         panel.FullScreen += ToggleFullScreen;

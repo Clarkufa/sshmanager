@@ -68,7 +68,7 @@ jobs:
           key: rdp-workers-vs${{ steps.studio.outputs.major }}-${{ hashFiles('native/rdp/**') }}
       - name: Core tests
         shell: pwsh
-        run: dotnet test app/RemoteManager.Core.Tests -c Release
+        run: dotnet test app/RemoteManager.Core.Tests -c Release && dotnet test app/RemoteManager.App.Tests -c Release
       - name: EXE and MSI
         shell: pwsh
         env:
@@ -110,7 +110,7 @@ jobs:
           sudo apt-get install -y -qq rpm openssh-server gnome-keyring libsecret-tools dbus-x11 >/dev/null
       - name: Core tests
         shell: bash
-        run: dotnet test app/RemoteManager.Core.Tests -c Release
+        run: dotnet test app/RemoteManager.Core.Tests -c Release && dotnet test app/RemoteManager.App.Tests -c Release
       - name: DEB, RPM and TAR.GZ
         shell: bash
         run: sh app/packaging/linux.sh "$VERSION" build/app-release
@@ -174,7 +174,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Core tests
         shell: bash
-        run: dotnet test app/RemoteManager.Core.Tests -c Release
+        run: dotnet test app/RemoteManager.Core.Tests -c Release && dotnet test app/RemoteManager.App.Tests -c Release
       - name: DMG
         shell: bash
         run: bash app/packaging/macos.sh "$VERSION" build/app-release

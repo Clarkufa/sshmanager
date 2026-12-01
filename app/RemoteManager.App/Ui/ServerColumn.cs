@@ -22,6 +22,9 @@ internal sealed class ServerColumn : Border
     /// <summary>«⋯» of the column: the window shows import, backups and known hosts.</summary>
     public event Action<Control> MenuRequested;
     public event Action<ServerItem> Selected;
+    /// <summary>Right click (or the menu key) on a server: the window shows its menu.</summary>
+    public event Action<ServerItem, Control> ServerMenuRequested;
+    private readonly List<(ServerItem Item, Button Row)> rows = new();
 
     public ServerColumn(ServerCatalog catalog)
     {
@@ -67,6 +70,13 @@ internal sealed class ServerColumn : Border
 
     public void FocusSearch() => search.Focus();
 
+    private void Select(ServerItem item)
+    {
+        selected = item;
+        foreach (var (each, row) in rows) row.Classes.Set("selected", ReferenceEquals(each, item));
+        Selected?.Invoke(item);
+    }
+
     private readonly List<(ServerItem Item, Action Handler)> watched = new();
 
     private void Watch(ServerItem item, Action handler)
@@ -82,6 +92,7 @@ internal sealed class ServerColumn : Border
         for (int i = 0; i < segments.Count; i++)
             segments[i].Classes.Set("selected", i == (kind switch { null => 0, ServerKind.Ssh => 1, ServerKind.Rdp => 2, _ => 3 }));
         list.Children.Clear();
+        rows.Clear();
         var sections = catalog.Sections(kind, search.Text);
         if (sections.Count == 0)
             list.Children.Add(UiKit.Text(string.IsNullOrWhiteSpace(search.Text) ? "Серверов пока нет." : "Серверы не найдены.", 13, color: "Muted").With(text => text.Margin = new Thickness(8, 12)));
@@ -127,8 +138,12 @@ internal sealed class ServerColumn : Border
         var button = UiKit.Flat(grid, "flat row");
         button.Classes.Set("selected", ReferenceEquals(item, selected));
         ToolTip.SetTip(button, item.Name + " · " + item.StatusText);
-        button.Click += (_, _) => { selected = item; Selected?.Invoke(item); Refresh(); };
-        button.DoubleTapped += (_, _) => Open?.Invoke(item);
+        // Selecting only marks the rows: rebuilding the list here replaced the row under the mouse, so the second
+        // click of a double click landed on a new row and nothing opened.
+        button.Click += (_, _) => Select(item);
+        button.DoubleTapped += (_, e) => { Open?.Invoke(item); e.Handled = true; };
+        button.ContextRequested += (_, e) => { Select(item); ServerMenuRequested?.Invoke(item, button); e.Handled = true; };
+        rows.Add((item, button));
         button.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Open?.Invoke(item); e.Handled = true; } };
         Watch(item, () => { dot.Background = UiKit.StatusBrush(item); ToolTip.SetTip(button, item.Name + " · " + item.StatusText); });
         return button;

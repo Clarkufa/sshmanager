@@ -46,4 +46,7 @@
   <ItemGroup>
     <AvaloniaResource Include="..\..\assets\AppMark.png" Link="Assets\AppMark.png" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RemoteManager.App.Tests" />
+  </ItemGroup>
 </Project>
