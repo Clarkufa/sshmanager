@@ -353,9 +353,7 @@ internal static class SelfUpdate
             if (installed)
             {
                 var msi = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
-                var setup = new ProcessStartInfo(msi) { UseShellExecute = false };
-                foreach (var argument in new[] { "/i", payload, "/qb", "/norestart", "INSTALLDIR=" + Path.GetDirectoryName(destination) }.Concat(args[7] == "desktop" ? new[] { "DESKTOPSHORTCUT=1" } : Array.Empty<string>()))
-                    setup.ArgumentList.Add(argument);
+                var setup = new ProcessStartInfo(msi, MsiArguments(payload, Path.GetDirectoryName(destination), args[7] == "desktop")) { UseShellExecute = false };
                 using var process = Process.Start(setup)!;
                 process.WaitForExit();
                 if (process.ExitCode != 0 && process.ExitCode != 3010) throw new IOException("Windows Installer завершил обновление с кодом " + process.ExitCode + ".");
@@ -381,6 +379,13 @@ internal static class SelfUpdate
             return 1;
         }
     }
+
+    /// <summary>
+    /// The msiexec command line. Properties must be written PROPERTY="value": with the whole argument quoted
+    /// ("INSTALLDIR=C:\…\SSH Manager", which ArgumentList produces for a path with a space) msiexec only shows its help.
+    /// </summary>
+    internal static string MsiArguments(string package, string folder, bool desktop) =>
+        "/i \"" + package + "\" /qb /norestart INSTALLDIR=\"" + folder.TrimEnd('\\') + "\"" + (desktop ? " DESKTOPSHORTCUT=1" : "");
 
     private static void WaitForApp(int pid, long started, string destination)
     {

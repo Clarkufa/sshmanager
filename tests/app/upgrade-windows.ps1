@@ -42,6 +42,13 @@ Stop-Started
 $self = Start-Process $installed -ArgumentList '--pty-selftest' -PassThru -Wait
 Check "2.0 runs from the installed path (self-test $($self.ExitCode))" ($self.ExitCode -eq 0)
 
+# The updater of this version (its own --apply-update helper) runs msiexec over the installed copy: an invalid
+# command line (2.0.0–2.0.2 quoted INSTALLDIR wrongly, code 1639) fails here.
+$code = Invoke-Worker (Join-Path $New 'SshManager.exe') (Join-Path $New 'SshManagerSetup.msi') $installed 'msi'
+Start-Sleep 3
+Stop-Started
+Check "MSI update by this version's own updater (helper $code)" ($code -eq 0 -and (Get-Item $installed).VersionInfo.FileVersion -eq "$To.0")
+
 # Portable: 1.x SshManager.exe replaced by the 2.0 one through the 1.x worker.
 $folder = Join-Path ([IO.Path]::GetTempPath()) ('rm-portable-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $folder | Out-Null

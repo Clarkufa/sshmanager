@@ -241,8 +241,15 @@ public partial class MainWindow : Window
         UpdateButton.IsEnabled = false;
         try
         {
-            var progress = new Progress<int>(percent => StatusLeft.Text = "Загрузка обновления " + update.Version + ": " + percent + " %");
+            // Progress on the header button itself (the status line was easy to miss).
+            UpdateButton.Content = "Загрузка 0 %";
+            var progress = new Progress<int>(percent =>
+            {
+                UpdateButton.Content = "Загрузка " + percent + " %";
+                StatusLeft.Text = "Загрузка обновления " + update.Version + ": " + percent + " %";
+            });
             string file = await SelfUpdate.DownloadAsync(update, progress, CancellationToken.None);
+            UpdateButton.Content = "Установка…";
             StatusLeft.Text = "Установка обновления " + update.Version + "…";
             await Task.Run(() => SelfUpdate.Install(update, file));
             SelfUpdate.Restart();
@@ -253,6 +260,7 @@ public partial class MainWindow : Window
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             StatusLeft.Text = "";
+            UpdateButton.Content = "Обновить до " + update.Version;
             await AskDialog.Show(this, "Обновление не установлено", error.Message + "\n\nФайлы для установки вручную — на странице релиза.", "Закрыть");
         }
         finally
