@@ -95,6 +95,9 @@ namespace SshManager
                     }
                 }
                 catch (IOException) { /* ssh ended or the client went away */ }
+                // Linux and macOS: disposing the pipe while it waits ends the wait with a socket error.
+                catch (System.Net.Sockets.SocketException) { }
+                catch (OperationCanceledException) { }
                 catch (ObjectDisposedException) { }
                 catch (InvalidOperationException) { }
                 catch (UnauthorizedAccessException) { }
