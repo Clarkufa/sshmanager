@@ -192,17 +192,22 @@ internal static class SelfUpdate
         }
     }
 
-    /// <summary>Starts the updated copy (not on Windows, where the helper does it).</summary>
+    /// <summary>
+    /// Starts the updated copy once this one has exited (not on Windows, where the helper does it). Started at once,
+    /// the new copy found this one still running, asked it to show its window and quit, so the old version stayed.
+    /// </summary>
     public static void Restart()
     {
         if (OperatingSystem.IsWindows()) return;
-        if (OperatingSystem.IsMacOS() && Bundle() is { } app)
-        {
-            using (Process.Start(new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-n", app }, UseShellExecute = false })) { }
-            return;
-        }
-        string exe = Installation is Kind.LinuxDeb or Kind.LinuxRpm ? "/usr/bin/ssh-manager" : Environment.ProcessPath!;
-        using (Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })) { }
+        string[] command = OperatingSystem.IsMacOS() && Bundle() is { } app ? new[] { "/usr/bin/open", "-n", app }
+            : new[] { Installation is Kind.LinuxDeb or Kind.LinuxRpm ? "/usr/bin/ssh-manager" : Environment.ProcessPath! };
+        var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; shift; exec \"$@\"");
+        start.ArgumentList.Add("sh");
+        start.ArgumentList.Add(Environment.ProcessId.ToString());
+        foreach (var part in command) start.ArgumentList.Add(part);
+        using (Process.Start(start)) { }
     }
 
     private static void Run(string program, IEnumerable<string> arguments, int seconds, out string output)

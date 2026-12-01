@@ -219,10 +219,21 @@ public partial class MainWindow : Window
             TrayIcon.SetIcons(Application.Current!, new TrayIcons { tray });
             Closing += (_, e) =>
             {
-                if (quitting || !catalog.Groups.Preferences.CloseToTray) return;
+                // Quitting (⌘Q, «Завершить» in the Dock, «Выход» of the tray), logging out, restarting and shutting
+                // down always end the app: cancelling them here blocked a restart of the Mac.
+                if (quitting || e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown ||
+                    !catalog.Groups.Preferences.CloseToTray) return;
                 e.Cancel = true;
                 Hide();
             };
+            if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.ShutdownRequested += (_, _) => quitting = true;
+            // macOS: a click on the Dock icon (or opening the app again) brings the hidden window back.
+            if (Application.Current?.TryGetFeature(typeof(Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime)) is Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime activatable)
+                activatable.Activated += (_, e) =>
+                {
+                    if (e.Kind == Avalonia.Controls.ApplicationLifetimes.ActivationKind.Reopen) Dispatcher.UIThread.Post(ShowFromTray);
+                };
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or PlatformNotSupportedException) { /* no tray here */ }
     }
@@ -280,6 +291,8 @@ public partial class MainWindow : Window
             quitting = true;
             foreach (var session in sessions) session.Body.Stop();
             (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            // The new version starts only after this process has gone; never let it wait on a shutdown that stalls.
+            _ = Task.Delay(3000).ContinueWith(_ => Environment.Exit(0), TaskScheduler.Default);
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
