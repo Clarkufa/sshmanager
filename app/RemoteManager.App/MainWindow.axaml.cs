@@ -812,6 +812,8 @@ public partial class MainWindow : Window
             await Task.Delay(4000);
             view.TypeForTest("echo RM-$((40+2))\r");
             Check("logged in with the saved password", await WaitFor(() => view.VisibleText.Contains("RM-42"), 15));
+            if (!view.VisibleText.Contains("RM-42"))
+                foreach (var row in view.VisibleText.Split('\n').Where(row => row.Trim().Length > 0).Take(20)) lines.Add("     screen: " + row.TrimEnd());
             Check("no password prompt on screen", !view.VisibleText.Contains("password:", StringComparison.OrdinalIgnoreCase));
             SendSnippet(new Snippet("Проверка", "echo RM-$((6*7))X\necho RM-$((6*8))Y"));
             Check("saved command with two lines ran", await WaitFor(() => view.VisibleText.Contains("RM-42X") && view.VisibleText.Contains("RM-48Y"), 10));
