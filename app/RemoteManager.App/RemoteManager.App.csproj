@@ -7,6 +7,11 @@
     <Nullable>disable</Nullable>
     <AssemblyName>RemoteManager</AssemblyName>
     <ApplicationIcon>..\..\assets\SshManager.ico</ApplicationIcon>
+    <!-- The 1.x updaters accept a file whose product name is «SSH Manager» (src/AppUpdates.cs); the visible name is the title. -->
+    <Product>SSH Manager</Product>
+    <AssemblyTitle>Remote Manager</AssemblyTitle>
+    <Company>Remote Manager contributors</Company>
+    <Copyright>MIT License</Copyright>
     <RootNamespace>RemoteManager</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>

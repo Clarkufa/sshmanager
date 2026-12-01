@@ -4,7 +4,8 @@ name: Publish release
 # Run it by hand with a tag name to build and check everything without publishing.
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    # 1.x only; Remote Manager 2 (v2.*) is published by app-release.yml.
+    tags: ['v1.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       tag:

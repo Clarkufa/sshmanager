@@ -1,16 +1,18 @@
-name: Publish Remote Manager 2.0
+name: Publish Remote Manager 2
 
-# Pushing a tag v2.X.Y[-beta.N] builds the 2.0 app (app/) for Windows, Linux and macOS and publishes a GitHub
-# release with the notes in docs/releases/<version>.md. Betas are pre-releases, so the 1.x updater never offers them
-# (it reads /releases/latest). The 1.x workflow (release.yml) only takes plain vX.Y.Z tags. Run it by hand with a tag
-# name to build and check everything without publishing.
+# A tag v2.X.Y (or v2.X.Y-beta.N) builds Remote Manager 2 for Windows, Linux and macOS and publishes it with the
+# 1.x file names, so installed 1.x copies update to it as to any release:
+#   SshManagerSetup.msi, SshManager.exe, SSH-Manager-macOS.dmg, SSH-Manager-Linux.deb, -.rpm, -.tar.gz
+# Notes: docs/releases/<version>.md. A beta is a pre-release (no updater offers it to release users). The release
+# is created as a draft, checked (six files, each with the SHA-256 digest the updaters require) and only then
+# published. Run it by hand with a tag name to build and test without publishing. 1.x tags (v1.*) use release.yml.
 on:
   push:
     tags: ['v2.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version tag to check, such as v2.0.0-beta.1 (nothing is published)'
+        description: 'Version tag to check, such as v2.0.0 (nothing is published)'
         required: true
 
 permissions:
@@ -39,25 +41,9 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
 
-  build:
+  windows:
     needs: check
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2025
-            rid: win-x64
-            asset: windows-x64.zip
-          - os: ubuntu-24.04
-            rid: linux-x64
-            asset: linux-x64.tar.gz
-          - os: macos-15
-            rid: osx-arm64
-            asset: macos-arm64.zip
-          - os: macos-15
-            rid: osx-x64
-            asset: macos-x64.zip
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-2025
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
@@ -67,96 +53,151 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-      # Windows: the FreeRDP worker of the embedded RDP desktop, rebuilt only when native/rdp or Visual Studio changes.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - name: Visual Studio version
-        if: runner.os == 'Windows'
         id: studio
         shell: pwsh
         run: |
           $version = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationVersion
           "major=$(([version]$version).Major)" >> $env:GITHUB_OUTPUT
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: runner.os == 'Windows'
         with:
           path: build/freerdp-deps/worker-cache
           key: rdp-workers-vs${{ steps.studio.outputs.major }}-${{ hashFiles('native/rdp/**') }}
-      - name: FreeRDP worker
-        if: runner.os == 'Windows'
+      - name: Core tests
         shell: pwsh
+        run: dotnet test app/RemoteManager.Core.Tests -c Release
+      - name: EXE and MSI
+        shell: pwsh
+        run: ./app/packaging/windows.ps1 -Version $env:VERSION -Output build/app-release -Python python
+      - name: Screens and save test on the packaged EXE
+        shell: pwsh
+        run: ./tests/app/render.ps1 -Exe build/app-release/SshManager.exe -Out build/shots
+      - name: 1.20 updates itself to this version (MSI and portable)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tests/app/upgrade-windows.ps1 -New build/app-release -From v1.20.0 -To $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: |
+            build/app-release/SshManagerSetup.msi
+            build/app-release/SshManager.exe
+          if-no-files-found: error
+
+  linux:
+    needs: check
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Tools
+        shell: bash
         run: |
-          $rdp = ./native/rdp/build.ps1 -BuildDirectory build/freerdp-deps
-          "RDP_X64=$($rdp.Executables.x64)" >> $env:GITHUB_ENV
-          "RDP_X86=$($rdp.Executables.x86)" >> $env:GITHUB_ENV
-          "RDP_LICENSES=$($rdp.Licenses)" >> $env:GITHUB_ENV
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm openssh-server gnome-keyring libsecret-tools dbus-x11 >/dev/null
       - name: Core tests
         shell: bash
         run: dotnet test app/RemoteManager.Core.Tests -c Release
-      - name: Publish
+      - name: DEB, RPM and TAR.GZ
+        shell: bash
+        run: sh app/packaging/linux.sh "$VERSION" build/app-release
+      - name: 1.20 packages update to this version (DEB with apt, RPM with dnf in Fedora)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p build/old
+          gh release download v1.20.0 --repo Clarkufa/sshmanager --pattern SSH-Manager-Linux.deb --pattern SSH-Manager-Linux.rpm --dir build/old
+          sudo apt-get install -y -qq ./build/old/SSH-Manager-Linux.deb >/dev/null
+          test -d /usr/lib/ssh-manager/ssh_manager
+          # The 1.x updater checks the package name and version, then installs it with apt-get.
+          test "$(dpkg-deb --showformat='${Package}\n${Version}' --show build/app-release/SSH-Manager-Linux.deb | tr '\n' ' ')" = "ssh-manager-desktop $VERSION "
+          sudo apt-get install -y -qq ./build/app-release/SSH-Manager-Linux.deb >/dev/null
+          test ! -e /usr/lib/ssh-manager/ssh_manager
+          file /usr/lib/ssh-manager/ssh-manager | grep -q ELF
+          docker run --rm -v "$PWD/build:/build" fedora:44 sh -c '
+            set -e
+            dnf install -y -q /build/old/SSH-Manager-Linux.rpm >/dev/null
+            test "$(rpm -q --qf "%{NAME} %{ARCH}" ssh-manager-desktop)" = "ssh-manager-desktop noarch"
+            test "$(rpm -q --package --qf "%{NAME}\n%{VERSION}\n%{ARCH}" /build/app-release/SSH-Manager-Linux.rpm | tr "\n" " ")" = "ssh-manager-desktop '$VERSION' noarch "
+            dnf install -y -q /build/app-release/SSH-Manager-Linux.rpm >/dev/null
+            test ! -e /usr/share/ssh-manager/ssh_manager
+            /usr/bin/ssh-manager --pty-selftest'
+      - name: Install the DEB and test it
         shell: bash
         run: |
           set -e
-          extra=""
-          if [ "$RUNNER_OS" = "Windows" ]; then extra="-p:RdpWorkerX64=$RDP_X64 -p:RdpWorkerX86=$RDP_X86 -p:RdpLicenses=$RDP_LICENSES"; fi
-          dotnet publish app/RemoteManager.App -c Release -r ${{ matrix.rid }} --self-contained \
-            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
-            -p:Version=$VERSION $extra -o build/app
-          ls -la build/app
-      - name: Self-test
-        if: matrix.rid != 'osx-x64'
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then build/app/RemoteManager.exe --pty-selftest | cat; else build/app/RemoteManager --pty-selftest; fi
-      - name: Package
-        shell: bash
-        run: |
-          set -e
-          mkdir -p build/pkg
-          name="RemoteManager-$VERSION-${{ matrix.asset }}"
-          case "${{ matrix.rid }}" in
-            win-x64)
-              mkdir -p "build/stage/Remote Manager 2.0"
-              cp build/app/RemoteManager.exe LICENSE "build/stage/Remote Manager 2.0/"
-              (cd build/stage && 7z a -tzip "../pkg/$name" "Remote Manager 2.0" >/dev/null) ;;
-            linux-x64)
-              folder="remote-manager-$VERSION"
-              mkdir -p "build/stage/$folder"
-              cp build/app/RemoteManager build/app/rm-pty-helper LICENSE "build/stage/$folder/"
-              chmod +x "build/stage/$folder/RemoteManager" "build/stage/$folder/rm-pty-helper"
-              tar -C build/stage -czf "build/pkg/$name" "$folder" ;;
-            osx-*)
-              app="build/stage/Remote Manager 2.0.app"
-              mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-              cp build/app/RemoteManager build/app/rm-pty-helper "$app/Contents/MacOS/"
-              cp LICENSE "$app/Contents/Resources/"
-              short="${VERSION%%-*}"
-              cat > "$app/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>CFBundleExecutable</key><string>RemoteManager</string>
-            <key>CFBundleIdentifier</key><string>io.github.clarkufa.RemoteManager2</string>
-            <key>CFBundleName</key><string>Remote Manager 2.0</string>
-            <key>CFBundleDisplayName</key><string>Remote Manager 2.0</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>$short</string>
-            <key>CFBundleVersion</key><string>$VERSION</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict></plist>
-          PLIST
-              sed -i '' 's/^          //' "$app/Contents/Info.plist"
-              codesign --force --deep --sign - "$app"
-              (cd build/stage && ditto -c -k --keepParent "Remote Manager 2.0.app" "../pkg/$name") ;;
-          esac
-          ls -la build/pkg
+          dpkg-deb --showformat='${Package} ${Version} ${Architecture}\n' --show build/app-release/SSH-Manager-Linux.deb
+          rpm --query --package --queryformat '%{NAME} %{VERSION} %{ARCH}\n' build/app-release/SSH-Manager-Linux.rpm
+          test "$(readlink -f /usr/bin/ssh-manager)" = /usr/lib/ssh-manager/ssh-manager
+          /usr/bin/ssh-manager --pty-selftest
+          sudo useradd -m -s /bin/bash tester
+          echo 'tester:Vnc-Test-2026' | sudo chpasswd
+          printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/00-test.conf >/dev/null
+          sudo systemctl restart ssh
+          xvfb-run -a -s "-screen 0 1920x1080x24" pwsh -NoProfile -File tests/app/render.ps1 -Exe /usr/lib/ssh-manager/ssh-manager -Out build/shots
+          dbus-run-session -- sh -c 'echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a -s "-screen 0 1920x1080x24" pwsh -NoProfile -File tests/app/live-ssh.ps1 -Exe /usr/lib/ssh-manager/ssh-manager -Port 22 -VncPassword "" -RdpPassword ""'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-${{ matrix.rid }}
-          path: build/pkg/*
+          name: release-linux
+          path: |
+            build/app-release/SSH-Manager-Linux.deb
+            build/app-release/SSH-Manager-Linux.rpm
+            build/app-release/SSH-Manager-Linux.tar.gz
+          if-no-files-found: error
+
+  macos:
+    needs: check
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Core tests
+        shell: bash
+        run: dotnet test app/RemoteManager.Core.Tests -c Release
+      - name: DMG
+        shell: bash
+        run: bash app/packaging/macos.sh "$VERSION" build/app-release
+      - name: Check the DMG like the 1.x updater, test the app inside
+        shell: bash
+        run: |
+          set -e
+          mkdir -p /tmp/rm-image
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint /tmp/rm-image build/app-release/SSH-Manager-macOS.dmg
+          app="/tmp/rm-image/SSH Manager.app"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = com.clarkufa.sshmanager
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$VERSION"
+          codesign --verify --deep --strict --all-architectures "$app"
+          lipo -archs "$app/Contents/MacOS/SshManager"
+          "$app/Contents/MacOS/SshManager" --pty-selftest
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 "$app/Contents/MacOS/SshManager" --pty-selftest; fi
+          pwsh -NoProfile -File tests/app/render.ps1 -Exe "$app/Contents/MacOS/SshManager" -Out build/shots
+          hdiutil detach /tmp/rm-image
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: build/app-release/SSH-Manager-macOS.dmg
           if-no-files-found: error
 
   publish:
-    needs: [check, build]
+    needs: [check, windows, linux, macos]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -167,19 +208,37 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: build/packages
-          pattern: package-*
+          path: dist
+          pattern: release-*
           merge-multiple: true
-      - name: Release
+      - name: Draft, check, publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
           PRERELEASE: ${{ needs.check.outputs.prerelease }}
         shell: bash
         run: |
-          set -e
-          ls -la build/packages
+          set -euo pipefail
+          files="SshManagerSetup.msi SshManager.exe SSH-Manager-macOS.dmg SSH-Manager-Linux.deb SSH-Manager-Linux.rpm SSH-Manager-Linux.tar.gz"
+          for name in $files; do
+            size=$(stat -c %s "dist/$name")
+            test "$size" -le $((64 * 1024 * 1024)) || { echo "$name is $size bytes; the 1.x updaters take at most 64 MB"; exit 1; }
+          done
           flag=""
           if [ "$PRERELEASE" = "true" ]; then flag="--prerelease"; fi
-          gh release create "v$VERSION" build/packages/* --repo "$GITHUB_REPOSITORY" --verify-tag $flag \
-            --title "Remote Manager $VERSION" --notes-file "docs/releases/$VERSION.md"
+          (cd dist && gh release create "v$VERSION" $files --repo "$GITHUB_REPOSITORY" --verify-tag --draft $flag \
+            --title "Remote Manager $VERSION" --notes-file "../docs/releases/$VERSION.md")
+          # The updaters need every file, each with its SHA-256 digest, before anyone can see the release.
+          for attempt in 1 2 3 4 5 6; do
+            assets=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[] | select(.state == "uploaded" and (.digest // "" | startswith("sha256:")))] | length')
+            [ "$assets" = 6 ] && break
+            sleep 10
+          done
+          test "$assets" = 6 || { echo "The draft has $assets checked files instead of 6"; exit 1; }
+          for name in $files; do
+            expected="sha256:$(sha256sum "dist/$name" | cut -d' ' -f1)"
+            actual=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$name\") | .digest")
+            test "$expected" = "$actual" || { echo "$name: digest $actual, expected $expected"; exit 1; }
+          done
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets --jq '{isDraft, isPrerelease, files: [.assets[].name]}'

@@ -141,7 +141,8 @@ public partial class MainWindow : Window
             };
         bool testRun = args.Any(arg => arg is "--screenshot" or "--save-test" or "--ssh-live-test" or "--echo-test");
         if (!testRun) SetUpTray();
-        UpdateButton.Click += async (_, _) => { if (update != null) await Launcher.LaunchUriAsync(new Uri(update.Url)); };
+        if (args.Length == 0) SingleInstance.Listen(() => Dispatcher.UIThread.Post(ShowFromTray));
+        UpdateButton.Click += async (_, _) => await InstallUpdate();
         if (!testRun && !args.Contains("--no-status") && catalog.Groups.Preferences.CheckUpdates) Opened += async (_, _) => await CheckUpdates();
         UpdateStatus();
     }
@@ -182,17 +183,54 @@ public partial class MainWindow : Window
 
     // --- updates of 2.x -----------------------------------------------------------------------------------
 
-    private AppUpdates.Release update;
+    private SelfUpdate.Update update;
+    private bool updating;
 
+    /// <summary>On start: a newer release with the file for this kind of installation shows «Обновить до …».</summary>
     private async Task CheckUpdates()
     {
         try
         {
-            update = await AppUpdates.CheckAsync(AppVersion, CancellationToken.None);
+            update = await SelfUpdate.CheckAsync(AppVersion, CancellationToken.None);
             UpdateButton.IsVisible = update != null;
-            if (update != null) UpdateButton.Content = "Доступна " + update.Version;
+            if (update != null) UpdateButton.Content = "Обновить до " + update.Version;
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException) { }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or IOException or InvalidDataException or KeyNotFoundException) { }
+    }
+
+    /// <summary>Asks, downloads (progress in the status line), installs and restarts, as 1.x did.</summary>
+    private async Task InstallUpdate()
+    {
+        if (update == null || updating) return;
+        int open = sessions.Count(session => session.Running);
+        string text = "Скачать и установить Remote Manager " + update.Version + "? Приложение перезапустится" +
+            (open > 0 ? ", открытые сеансы (" + open + ") закроются." : ".") + "\n\nЧто нового — на странице релиза.";
+        int choice = await AskDialog.Show(this, "Обновление " + update.Version, text, "Обновить", "Что нового", "Позже");
+        if (choice == 1) { await Launcher.LaunchUriAsync(new Uri(update.Page)); return; }
+        if (choice != 0) return;
+        updating = true;
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            var progress = new Progress<int>(percent => StatusLeft.Text = "Загрузка обновления " + update.Version + ": " + percent + " %");
+            string file = await SelfUpdate.DownloadAsync(update, progress, CancellationToken.None);
+            StatusLeft.Text = "Установка обновления " + update.Version + "…";
+            await Task.Run(() => SelfUpdate.Install(update, file));
+            SelfUpdate.Restart();
+            quitting = true;
+            foreach (var session in sessions) session.Body.Stop();
+            (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            StatusLeft.Text = "";
+            await AskDialog.Show(this, "Обновление не установлено", error.Message + "\n\nФайлы для установки вручную — на странице релиза.", "Закрыть");
+        }
+        finally
+        {
+            updating = false;
+            UpdateButton.IsEnabled = true;
+        }
     }
 
     // --- «⋯» of «Серверы»: import, backups, known hosts ---------------------------------------------------
@@ -319,7 +357,7 @@ public partial class MainWindow : Window
         Action("Экспорт резервной копии", "Серверы, ключи и пароли в один файл", "", () => RunBackup(() => Backups.Export(this, catalog)));
         Action("Импорт резервной копии", "Восстановить из .sshbackup или .zip", "", () => RunBackup(async () => { if (await Backups.Import(this, catalog)) Reload(); }));
         Action("Известные хосты", "Ключи серверов в known_hosts", "", ShowKnownHosts);
-        if (update != null) Action("Открыть страницу версии " + update.Version, "Новая версия Remote Manager", "", () => _ = Launcher.LaunchUriAsync(new Uri(update.Url)));
+        if (update != null) Action("Обновить до " + update.Version, "Скачать и установить новую версию", "", () => _ = InstallUpdate());
         if (panels.Count == 1) Action("Разделить окно", "Вторая панель справа", "", () => { NewPanel(); ShowWorkspace(); });
         if (panels.Count > 0) Action("Закрыть панель", "Активная панель", "", () => ClosePanel(active));
         if (active?.Session is Session shown)
