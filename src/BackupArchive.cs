@@ -20,14 +20,18 @@ namespace SshManager
 
         public static bool IsProtected(string path)
         {
-            using (var file = File.OpenRead(path))
-            {
-                var header = new byte[Magic.Length];
-                return file.Read(header, 0, header.Length) == header.Length && header.SequenceEqual(Magic);
-            }
+            using (var file = File.OpenRead(path)) return IsProtected(file);
         }
 
-        public static void Write(string path, IDictionary<string, byte[]> files, string password)
+        // Consumes the header so it can also inspect a non-seekable document stream.
+        public static bool IsProtected(Stream source)
+        {
+            foreach (var value in Magic)
+                if (source.ReadByte() != value) return false;
+            return true;
+        }
+
+        public static void Write(Stream destination, IDictionary<string, byte[]> files, string password)
         {
             if (password != null && password.Length == 0) throw new ArgumentException("Введите пароль резервной копии.");
             if (password == null && files.Keys.Any(SshPasswords.IsBackupEntry))
@@ -47,13 +51,22 @@ namespace SshManager
                 }
                 finally { Array.Clear(buffer.GetBuffer(), 0, (int)buffer.Length); }
             }
-            var temp = Path.Combine(Path.GetDirectoryName(path), ".ssh-manager-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
                 var bytes = password == null ? zip : Protect(zip, password);
+                destination.Write(bytes, 0, bytes.Length);
+            }
+            finally { Array.Clear(zip, 0, zip.Length); }
+        }
+
+        public static void Write(string path, IDictionary<string, byte[]> files, string password)
+        {
+            var temp = Path.Combine(Path.GetDirectoryName(path), ".ssh-manager-" + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
                 using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    file.Write(bytes, 0, bytes.Length);
+                    Write(file, files, password);
                     file.Flush(true);
                 }
                 if (File.Exists(path)) File.Replace(temp, path, null);
@@ -61,14 +74,18 @@ namespace SshManager
             }
             finally
             {
-                Array.Clear(zip, 0, zip.Length);
                 if (File.Exists(temp)) File.Delete(temp);
             }
         }
 
         public static Dictionary<string, byte[]> Read(string path, string password)
         {
-            var data = ReadLimitedFile(path, ArchiveLimit);
+            using (var file = File.OpenRead(path)) return Read(file, password);
+        }
+
+        public static Dictionary<string, byte[]> Read(Stream source, string password)
+        {
+            var data = ReadLimited(source, ArchiveLimit);
             bool encrypted = data.Take(Magic.Length).SequenceEqual(Magic);
             if (encrypted) data = Unprotect(data, password);
             var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);

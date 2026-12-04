@@ -247,7 +247,7 @@ public partial class MainWindow : Window
 
     // --- updates of 2.x -----------------------------------------------------------------------------------
 
-    private SelfUpdate.Update update;
+    private GitHubUpdates.Update update;
     private bool updating;
 
     /// <summary>On start: a newer release with the file for this kind of installation shows «Обновить до …».</summary>

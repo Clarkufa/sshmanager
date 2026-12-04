@@ -1,10 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Net.Http;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Win32;
+using Update = RemoteManager.Files.GitHubUpdates.Update;
 
 namespace RemoteManager.Files;
 
@@ -24,13 +22,6 @@ namespace RemoteManager.Files;
 /// </summary>
 internal static class SelfUpdate
 {
-    public const string Repository = "https://github.com/Clarkufa/sshmanager";
-    private const string Releases = "https://api.github.com/repos/Clarkufa/sshmanager/releases?per_page=30";
-    private const long MaximumSize = 64L * 1024 * 1024;
-    private static readonly string[] Hosts = { "api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com" };
-
-    public sealed record Update(string Version, string Asset, string Url, long Size, string Digest, string Page);
-
     public enum Kind { WindowsInstalled, WindowsPortable, LinuxDeb, LinuxRpm, LinuxFolder, MacBundle }
 
     /// <summary>How this copy was installed, which decides the file to download.</summary>
@@ -56,49 +47,11 @@ internal static class SelfUpdate
         _ => "SSH-Manager-macOS.dmg",
     };
 
-    // --- check ------------------------------------------------------------------------------------------------
+    private const long MaximumSize = 64L * 1024 * 1024;
 
-    public static async Task<Update> CheckAsync(string current, CancellationToken token)
-    {
-        using var http = Client();
-        using var response = await Get(http, Releases, token);
-        string json = await response.Content.ReadAsStringAsync(token);
-        return Find(json, current, AssetName(Installation));
-    }
+    public static Task<Update> CheckAsync(string current, CancellationToken token) =>
+        GitHubUpdates.CheckAsync(current, AssetName(Installation), MaximumSize, token);
 
-    /// <summary>The newest release newer than <paramref name="current"/> that has <paramref name="asset"/>; betas
-    /// only for a beta build.</summary>
-    internal static Update Find(string json, string current, string asset)
-    {
-        bool beta = current.Contains('-');
-        Update best = null;
-        using var document = JsonDocument.Parse(json);
-        foreach (var release in document.RootElement.EnumerateArray())
-        {
-            if (release.TryGetProperty("draft", out var draft) && draft.GetBoolean()) continue;
-            bool pre = release.TryGetProperty("prerelease", out var flag) && flag.GetBoolean();
-            string tag = release.GetProperty("tag_name").GetString() ?? "";
-            if (!tag.StartsWith('v') || (pre && !beta)) continue;
-            string version = tag[1..];
-            if (AppUpdates.Compare(version, current) <= 0 || (best != null && AppUpdates.Compare(version, best.Version) <= 0)) continue;
-            foreach (var file in release.GetProperty("assets").EnumerateArray())
-            {
-                if (file.GetProperty("name").GetString() != asset) continue;
-                string digest = file.TryGetProperty("digest", out var value) ? value.GetString() ?? "" : "";
-                long size = file.GetProperty("size").GetInt64();
-                if (file.GetProperty("state").GetString() != "uploaded" || size < 1 || size > MaximumSize ||
-                    !digest.StartsWith("sha256:", StringComparison.Ordinal) || digest.Length != 71) break;
-                best = new Update(version, asset, Repository + "/releases/download/" + tag + "/" + asset, size, digest[7..].ToLowerInvariant(),
-                    release.GetProperty("html_url").GetString());
-                break;
-            }
-        }
-        return best;
-    }
-
-    // --- download ---------------------------------------------------------------------------------------------
-
-    /// <summary>Downloads into a new private folder and checks size and digest; returns the file.</summary>
     public static async Task<string> DownloadAsync(Update update, IProgress<int> progress, CancellationToken token)
     {
         string folder = Path.Combine(Path.GetTempPath(), "SSHManager-Updates", Guid.NewGuid().ToString("N"));
@@ -107,58 +60,15 @@ internal static class SelfUpdate
         string file = Path.Combine(folder, update.Asset);
         try
         {
-            using var http = Client();
-            using var response = await Get(http, update.Url, token);
-            await using (var source = await response.Content.ReadAsStreamAsync(token))
-            await using (var target = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                var buffer = new byte[65536];
-                long received = 0;
-                int count;
-                while ((count = await source.ReadAsync(buffer, token)) > 0)
-                {
-                    received += count;
-                    if (received > update.Size) throw new InvalidDataException("Файл обновления больше, чем указано в релизе.");
-                    await target.WriteAsync(buffer.AsMemory(0, count), token);
-                    progress?.Report((int)(received * 100 / update.Size));
-                }
-                if (received != update.Size) throw new IOException("Загрузка обновления прервалась.");
-            }
-            Verify(file, update.Digest);
+            await GitHubUpdates.DownloadAsync(update, file, progress, token);
             return file;
         }
         catch
         {
-            try { Directory.Delete(folder, true); } catch (IOException) { }
+            try { Directory.Delete(folder); } catch (IOException) { }
             throw;
         }
     }
-
-    internal static void Verify(string file, string digest)
-    {
-        using var stream = File.OpenRead(file);
-        string actual = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-        if (actual != digest) throw new InvalidDataException("Контрольная сумма файла обновления не совпадает с релизом.");
-    }
-
-    private static HttpClient Client()
-    {
-        var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 }) { Timeout = TimeSpan.FromMinutes(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("RemoteManager");
-        http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
-        return http;
-    }
-
-    private static async Task<HttpResponseMessage> Get(HttpClient http, string url, CancellationToken token)
-    {
-        if (!Trusted(new Uri(url))) throw new InvalidDataException("Неожиданный адрес обновления.");
-        var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
-        if (response.RequestMessage?.RequestUri is { } final && !Trusted(final)) { response.Dispose(); throw new InvalidDataException("Обновление перенаправлено на чужой адрес."); }
-        if (!response.IsSuccessStatusCode) { var code = (int)response.StatusCode; response.Dispose(); throw new IOException("GitHub ответил кодом " + code + "."); }
-        return response;
-    }
-
-    private static bool Trusted(Uri uri) => uri.Scheme == "https" && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo) && Hosts.Contains(uri.Host);
 
     // --- install ----------------------------------------------------------------------------------------------
 
@@ -354,7 +264,7 @@ internal static class SelfUpdate
             if (FileVersionInfo.GetVersionInfo(destination).ProductName != "SSH Manager")
                 throw new IOException("Не удалось определить файл приложения для обновления.");
             string payload = Path.Combine(folder, installed ? "SshManagerSetup.msi" : "SshManager.exe");
-            Verify(payload, digest);
+            GitHubUpdates.Verify(payload, digest);
             if (installed)
             {
                 var msi = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
@@ -367,7 +277,7 @@ internal static class SelfUpdate
             {
                 string ready = destination + "." + Guid.NewGuid().ToString("N") + ".update", backup = destination + ".bak";
                 File.Copy(payload, ready);
-                Verify(ready, digest);
+                GitHubUpdates.Verify(ready, digest);
                 for (int attempt = 0; ; attempt++)
                 {
                     try { File.Replace(ready, destination, backup); break; }

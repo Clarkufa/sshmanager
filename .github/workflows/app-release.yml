@@ -1,10 +1,10 @@
 name: Publish Remote Manager 2
 
-# A tag v2.X.Y (or v2.X.Y-beta.N) builds Remote Manager 2 for Windows, Linux and macOS and publishes it with the
+# A tag v2.X.Y (or v2.X.Y-beta.N) builds Remote Manager 2 for Windows, Linux, macOS and Android and publishes it with the
 # 1.x file names, so installed 1.x copies update to it as to any release:
-#   SshManagerSetup.msi, SshManager.exe, SSH-Manager-macOS.dmg, SSH-Manager-Linux.deb, -.rpm, -.tar.gz
+#   SshManagerSetup.msi, SshManager.exe, SSH-Manager-macOS.dmg, SSH-Manager-Linux.deb, -.rpm, -.tar.gz, RemoteManager-Android.apk
 # Notes: docs/releases/<version>.md. A beta is a pre-release (no updater offers it to release users). The release
-# is created as a draft, checked (six files, each with the SHA-256 digest the updaters require) and only then
+# is created as a draft, checked (each asset has the SHA-256 digest the updaters require) and only then
 # published. Run it by hand with a tag name to build and test without publishing. 1.x tags (v1.*) use release.yml.
 on:
   push:
@@ -35,7 +35,8 @@ jobs:
         shell: bash
         run: |
           set -eu
-          case "$TAG" in v2.[0-9]*.[0-9]*) ;; *) echo "Tag $TAG is not v2.X.Y[-beta.N]"; exit 1 ;; esac
+          [[ "$TAG" =~ ^v2\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]{0,2})(-beta\.([1-9][0-9]{0,2}))?$ ]] || { echo "Tag $TAG is not v2.X.Y[-beta.N]"; exit 1; }
+          [[ "${BASH_REMATCH[4]:-0}" != 999 ]] || { echo 'Beta numbers must be below 999'; exit 1; }
           version="${TAG#v}"
           test -s "docs/releases/$version.md" || { echo "docs/releases/$version.md is missing"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -199,8 +200,74 @@ jobs:
           path: build/app-release/SSH-Manager-macOS.dmg
           if-no-files-found: error
 
+  android:
+    needs: check
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Android workload and SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0'
+          dotnet workload install android
+      - name: Build and verify APK
+        shell: bash
+        env:
+          RM_ANDROID_KEYSTORE_BASE64: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          RM_ANDROID_KEY_ALIAS: ${{ github.event_name == 'push' && secrets.ANDROID_KEY_ALIAS || '' }}
+          RM_ANDROID_STORE_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          RM_ANDROID_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          IFS=. read -r major minor patch <<< "${VERSION%%-*}"
+          stage=999
+          if [[ "$VERSION" == *-beta.* ]]; then stage="${VERSION##*.}"; fi
+          code=$((major * 100000000 + minor * 1000000 + patch * 1000 + stage))
+          signing=()
+          configuration=Debug
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            : "${RM_ANDROID_KEYSTORE_BASE64:?Set the ANDROID_KEYSTORE_BASE64 repository secret}"
+            : "${RM_ANDROID_KEY_ALIAS:?Set the ANDROID_KEY_ALIAS repository secret}"
+            : "${RM_ANDROID_STORE_PASSWORD:?Set the ANDROID_KEYSTORE_PASSWORD repository secret}"
+            : "${RM_ANDROID_KEY_PASSWORD:?Set the ANDROID_KEY_PASSWORD repository secret}"
+            configuration=Release
+            umask 077
+            keystore="$(mktemp "$RUNNER_TEMP/rm-android.XXXXXX.p12")"
+            trap 'rm -f -- "$keystore"' EXIT
+            printf '%s' "$RM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            unset RM_ANDROID_KEYSTORE_BASE64
+            signing=(-p:AndroidKeyStore=true "-p:AndroidSigningKeyStore=$keystore" "-p:AndroidSigningKeyAlias=$RM_ANDROID_KEY_ALIAS"
+              -p:AndroidSigningStorePass=env:RM_ANDROID_STORE_PASSWORD -p:AndroidSigningKeyPass=env:RM_ANDROID_KEY_PASSWORD)
+          fi
+          dotnet publish app/RemoteManager.Android -c "$configuration" -o build/android-package \
+            "-p:ApplicationDisplayVersion=$VERSION" "-p:ApplicationVersion=$code" "${signing[@]}"
+          mkdir -p build/app-release
+          apk=build/app-release/RemoteManager-Android.apk
+          cp build/android-package/io.github.clarkufa.remotemanager-Signed.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -F "package: name='io.github.clarkufa.remotemanager' versionCode='$code' versionName='$VERSION'" <<< "$badging"
+          grep -E "native-code:.*'arm64-v8a'.*'x86_64'" <<< "$badging"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android
+          path: build/app-release/RemoteManager-Android.apk
+          if-no-files-found: error
+
   publish:
-    needs: [check, windows, linux, macos]
+    needs: [check, windows, linux, macos, android]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -222,13 +289,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          files="SshManager.exe SSH-Manager-macOS.dmg SSH-Manager-Linux.deb SSH-Manager-Linux.rpm SSH-Manager-Linux.tar.gz"
+          files="SshManager.exe SSH-Manager-macOS.dmg SSH-Manager-Linux.deb SSH-Manager-Linux.rpm SSH-Manager-Linux.tar.gz RemoteManager-Android.apk"
           # Betas have no MSI (it would carry the same installer version as the release).
           if [ "$PRERELEASE" != "true" ]; then files="SshManagerSetup.msi $files"; fi
           count=$(echo $files | wc -w)
           for name in $files; do
             size=$(stat -c %s "dist/$name")
-            test "$size" -le $((64 * 1024 * 1024)) || { echo "$name is $size bytes; the 1.x updaters take at most 64 MB"; exit 1; }
+            limit=64
+            if [ "$name" = RemoteManager-Android.apk ]; then limit=128; fi
+            test "$size" -le $((limit * 1024 * 1024)) || { echo "$name is $size bytes; maximum $limit MiB"; exit 1; }
           done
           flag=""
           if [ "$PRERELEASE" = "true" ]; then flag="--prerelease"; fi

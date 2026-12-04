@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <ApplicationTitle>Remote Manager</ApplicationTitle>
+    <ApplicationId>io.github.clarkufa.remotemanager</ApplicationId>
+    <ApplicationDisplayVersion>2.0.5</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+    <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
+    <!-- Release trimming must not append the build host RID to the Android ABIs. -->
+    <UseDefaultPublishRuntimeIdentifier>false</UseDefaultPublishRuntimeIdentifier>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidManifest>AndroidManifest.xml</AndroidManifest>
+    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS1998;CA2022</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RemoteManager.Core/RemoteManager.Core.csproj" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <Compile Include="../RemoteManager.App/Catalog/Catalog.cs" Link="Catalog.cs" />
+    <Compile Include="../RemoteManager.App/Terminal/TerminalScreen.cs" Link="TerminalScreen.cs" />
+    <Compile Include="../ThirdParty/VtNetCore/**/*.cs" Exclude="../ThirdParty/VtNetCore/VirtualTerminal/ConsoleTerminal.cs" LinkBase="ThirdParty/VtNetCore" />
+  </ItemGroup>
+</Project>

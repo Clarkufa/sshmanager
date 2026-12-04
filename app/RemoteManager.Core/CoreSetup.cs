@@ -7,7 +7,7 @@ namespace SshManager
     {
         private static bool done;
 
-        public static void Initialize()
+        public static void Initialize(System.Func<ICredentialStore> createStore = null)
         {
             if (done) return;
             done = true;
@@ -15,7 +15,7 @@ namespace SshManager
             // speaks the Windows code page of the server (cp1251 for Russian), see VncClipboard.DecodeLegacy.
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             // Passwords live in this system's store, under the names Remote Manager 1.x used there.
-            SshPasswords.Store = CredentialStores.ForThisSystem();
+            SshPasswords.Store = createStore == null ? CredentialStores.ForThisSystem() : createStore();
         }
     }
 }

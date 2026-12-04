@@ -21,7 +21,11 @@ Remote Manager (раньше — SSH Manager) собирает подключе�
 - **Fedora.** Установите пакет командой `sudo dnf install ./SSH-Manager-Linux.rpm`. [Скачать RPM](https://github.com/Clarkufa/sshmanager/releases/latest/download/SSH-Manager-Linux.rpm)
 - **Другие дистрибутивы (x86_64).** Распакуйте архив и запустите `./ssh-manager`. [Скачать TAR.GZ](https://github.com/Clarkufa/sshmanager/releases/latest/download/SSH-Manager-Linux.tar.gz) · [Инструкция и зависимости для Linux](linux/README.md)
 
-Приложение само проверяет обновления и устанавливает их после подтверждения. Имена файлов и команда `ssh-manager` остались прежними, поэтому установленные версии обновляются как обычно.
+Приложение для компьютера проверяет обновления и устанавливает их после подтверждения. Имена файлов и команда `ssh-manager` остались прежними, поэтому установленные версии обновляются как обычно.
+
+### Android
+
+Версия для Android использует тот же формат резервных копий `.sshbackup`. В приложении доступны SSH-терминал с панелью дополнительных клавиш, SFTP и встроенный VNC. RDP открывается в установленном Android-клиенте. Обновления загружаются из GitHub Releases и устанавливаются с подтверждением Android. [Сборка APK, обновления и перенос подключений](app/RemoteManager.Android/README.md)
 
 ### Что нового в 2.0
 
