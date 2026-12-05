@@ -28,25 +28,25 @@ internal sealed class TerminalSurface : View
     internal bool Ctrl { get; set; }
     internal bool Alt { get; set; }
 
-    internal TerminalSurface(Context context, int fontSize) : base(context)
+    internal TerminalSurface(Context context, int fontSize, TerminalScreen screen) : base(context)
     {
         Focusable = true;
         FocusableInTouchMode = true;
         ImportantForAccessibility = ImportantForAccessibility.Yes;
         ContentDescription = "Терминал";
         inset = 8 * Resources!.DisplayMetrics!.Density;
+        this.screen = screen;
         SetFontSize(fontSize);
-        Reset();
     }
 
     internal (int Columns, int Rows) Grid => Width <= inset * 2 || Height <= inset * 2
         ? (80, 24) : (Math.Clamp((int)((Width - inset * 2) / cellWidth), 2, 400),
                       Math.Clamp((int)((Height - inset * 2) / lineHeight), 2, 200));
 
-    internal void Reset()
+    internal void SetScreen(TerminalScreen value)
     {
-        var (columns, rows) = Grid;
-        screen = new TerminalScreen(columns, rows, bytes => Send?.Invoke(bytes));
+        screen = value;
+        Fit();
         Invalidate();
     }
 
@@ -69,17 +69,11 @@ internal sealed class TerminalSurface : View
 
     private void Fit()
     {
-        if (screen == null) return;
+        if (Width <= inset * 2 || Height <= inset * 2) return;
         var (columns, rows) = Grid;
         if (screen.Engine.VisibleColumns == columns && screen.Engine.VisibleRows == rows) return;
         screen.Engine.ResizeView(columns, rows);
         GridChanged?.Invoke(columns, rows);
-        Invalidate();
-    }
-
-    internal void Feed(byte[] bytes)
-    {
-        screen.Feed(bytes);
         Invalidate();
     }
 

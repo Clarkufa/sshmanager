@@ -65,7 +65,7 @@ public sealed partial class MainActivity
     {
         var existing = newSession ? null : desktops.FirstOrDefault(session => session.Item.Key == item.Key);
         if (existing != null) { ShowVnc(existing); return; }
-        var desktop = new VncPage(this, item);
+        var desktop = new VncPage(item);
         desktops.Add(desktop);
         ShowVnc(desktop);
         desktop.Connect();
@@ -74,6 +74,7 @@ public sealed partial class MainActivity
     private void ShowVnc(VncPage desktop)
     {
         activeDesktop = desktop;
+        desktop.Attach(this);
         Begin(Page.Desktop, desktop.Item.Name, desktop.Item.Address, false, ShowSessions);
         var status = Row();
         status.SetPadding(Dp(12), Dp(4), Dp(8), Dp(4));
@@ -123,34 +124,44 @@ public sealed partial class MainActivity
 
     private sealed class VncPage : IDisposable
     {
-        private readonly MainActivity activity;
         private CancellationTokenSource cancellation;
         private VncClient client;
+        internal string Id { get; } = Guid.NewGuid().ToString("N");
         internal ServerItem Item { get; }
-        internal VncSurface Surface { get; }
+        internal VncSurface Surface { get; private set; }
         internal TextView StatusView { private get; set; }
         internal string Status { get; private set; } = "Подключение…";
+        internal bool IsLive => cancellation != null;
 
-        internal VncPage(MainActivity activity, ServerItem item)
+        internal VncPage(ServerItem item) => Item = item;
+
+        internal void Attach(MainActivity activity) => Surface ??= new VncSurface(activity) { Client = client };
+
+        internal void Detach()
         {
-            this.activity = activity;
-            Item = item;
-            Surface = new VncSurface(activity);
+            if (Surface?.Parent is ViewGroup parent) parent.RemoveView(Surface);
+            if (Surface != null) Surface.Client = null;
+            Surface = null;
+            StatusView = null;
         }
 
         internal void Connect()
         {
+            if (sessionActivity is not { } activity) return;
+            var route = activity.Route();
+            var jump = activity.catalog.Servers.FirstOrDefault(item => item.Kind == ServerKind.Ssh &&
+                item.Name.Equals(Item.Vnc.Via, StringComparison.OrdinalIgnoreCase));
             DisposeConnection();
             var job = new CancellationTokenSource();
             cancellation = job;
+            SessionService.Update();
             SetStatus("Подключение…");
-            _ = Open(job);
+            _ = Open(job, route, jump);
         }
 
-        private async Task Open(CancellationTokenSource job)
+        private async Task Open(CancellationTokenSource job, SshRoute route, ServerItem jump)
         {
             var token = job.Token;
-            var route = activity.Route();
             bool started = false;
             VncClient next = null;
             try
@@ -158,43 +169,43 @@ public sealed partial class MainActivity
                 string host = Item.Host;
                 uint port = (uint)Item.Port;
                 string secret = VncPasswords.Read(Item.Vnc);
-                if (secret == null) secret = await activity.Prompt(Item.Name, "Пароль VNC");
+                if (secret == null) secret = await AskSessionUi(token, activity => activity.Prompt(Item.Name, "Пароль VNC"));
                 token.ThrowIfCancellationRequested();
                 if (secret == null) throw new OperationCanceledException();
                 if (Item.Vnc.Via.Length > 0)
                 {
-                    var jump = activity.catalog.Servers.FirstOrDefault(item => item.Kind == ServerKind.Ssh &&
-                        item.Name.Equals(Item.Vnc.Via, StringComparison.OrdinalIgnoreCase))
-                        ?? throw new InvalidOperationException("SSH-сервер для туннеля не найден.");
+                    if (jump == null) throw new InvalidOperationException("SSH-сервер для туннеля не найден.");
                     string target = host;
                     port = await Task.Run(() => route.Tunnel(jump, target, port, token), token);
                     host = "127.0.0.1";
                 }
                 token.ThrowIfCancellationRequested();
                 client = next = new VncClient { ViewOnly = Item.Vnc.ViewOnly, ClipboardEnabled = Item.Vnc.Clipboard };
-                Surface.Client = next;
-                next.Connected += () => activity.RunOnUiThread(() =>
+                if (Surface != null) Surface.Client = next;
+                next.Connected += () => sessionHandler.Post(() =>
                 {
                     if (cancellation != job) return;
                     SetStatus("Подключено");
-                    activity.catalog.RecordRecent(Item);
+                    sessionActivity?.catalog.RecordRecent(Item);
                 });
-                next.Updated += _ => Surface.PostInvalidateOnAnimation();
-                next.ClipboardReceived += text => activity.RunOnUiThread(() =>
+                next.Updated += _ => Surface?.PostInvalidateOnAnimation();
+                next.ClipboardReceived += text => sessionHandler.Post(() =>
                 {
-                    if (cancellation == job && activity.page == Page.Desktop && activity.activeDesktop == this) activity.Copy(text);
+                    if (cancellation == job && sessionActivity is { page: Page.Desktop } activity && activity.activeDesktop == this)
+                        activity.Copy(text);
                 });
                 next.Disconnected += error =>
                 {
                     var finished = next;
-                    activity.RunOnUiThread(() =>
+                    sessionHandler.Post(() =>
                     {
                         if (cancellation == job)
                         {
                             cancellation = null;
-                            Surface.Client = null;
+                            if (Surface != null) Surface.Client = null;
                             client = null;
                             SetStatus(error?.Message ?? "Сеанс завершён");
+                            SessionService.Update();
                         }
                         finished.Dispose();
                         job.Dispose();
@@ -209,9 +220,10 @@ public sealed partial class MainActivity
                 if (cancellation == job)
                 {
                     cancellation = null;
-                    Surface.Client = null;
+                    if (Surface != null) Surface.Client = null;
                     client = null;
                     SetStatus(error is OperationCanceledException ? "Сеанс завершён" : error.Message);
+                    SessionService.Update();
                 }
             }
             finally
@@ -229,7 +241,7 @@ public sealed partial class MainActivity
         {
             Status = value;
             if (StatusView != null) StatusView.Text = value;
-            if (activity.page == Page.Sessions && activity.desktops.Contains(this)) activity.ShowSessions();
+            if (sessionActivity is { page: Page.Sessions } activity && desktops.Contains(this)) activity.ShowSessions();
         }
 
         internal void SendCtrlAltDel()
@@ -267,13 +279,14 @@ public sealed partial class MainActivity
             active?.Cancel();
             client?.Close();
             client = null;
-            Surface.Client = null;
+            if (Surface != null) Surface.Client = null;
         }
 
         public void Dispose()
         {
             DisposeConnection();
-            StatusView = null;
+            Detach();
+            SessionService.Update();
         }
     }
 

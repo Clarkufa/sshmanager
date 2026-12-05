@@ -7,8 +7,8 @@
     <Nullable>disable</Nullable>
     <ApplicationTitle>Remote Manager</ApplicationTitle>
     <ApplicationId>io.github.clarkufa.remotemanager</ApplicationId>
-    <ApplicationDisplayVersion>2.0.5</ApplicationDisplayVersion>
-    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>2.0.6</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
     <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
     <!-- Release trimming must not append the build host RID to the Android ABIs. -->
     <UseDefaultPublishRuntimeIdentifier>false</UseDefaultPublishRuntimeIdentifier>

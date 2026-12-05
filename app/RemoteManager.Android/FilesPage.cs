@@ -1,3 +1,4 @@
+using Android.App;
 using Android.Database;
 using Android.Provider;
 using Android.Widget;
@@ -16,40 +17,52 @@ public sealed partial class MainActivity
             entry.Name.Equals(item.Vnc?.FilesVia, StringComparison.OrdinalIgnoreCase));
         if (ssh == null) { Message("Файлы", "SSH-профиль для файлов не найден."); return; }
         activeFiles?.Dispose();
-        Begin(Page.Files, "Файлы", ssh.Address, false, Back);
-        activeFiles = new FilesPage(this, ssh);
-        activeFiles.Open();
+        activeFiles = new FilesPage(ssh, Route());
+        ShowFilesPage(activeFiles);
+        _ = activeFiles.Open();
+    }
 
-        void Back()
-        {
-            activeFiles?.Dispose();
-            activeFiles = null;
-            ShowSessions();
-        }
+    private void ShowFilesPage(FilesPage files)
+    {
+        Begin(Page.Files, "Файлы", files.Server.Address, false, CloseFiles);
+        files.Attach(this);
+    }
+
+    private void CloseFiles()
+    {
+        var files = activeFiles;
+        activeFiles = null;
+        files?.Dispose();
+        ShowSessions();
     }
 
     private sealed class FilesPage : IDisposable
     {
-        private readonly MainActivity activity;
-        private readonly ServerItem server;
         private readonly CancellationTokenSource cancellation = new();
         private readonly SshRoute route;
-        private readonly TextView location, status;
-        private readonly LinearLayout rows;
+        private TextView location, status;
+        private LinearLayout rows;
         private SftpClient client;
-        private string directory;
-        private bool busy, closed;
+        private string directory, statusMessage = "Подключение…";
+        private IReadOnlyList<ISftpFile> entries;
+        private bool opening, busy, closed, released;
 
-        internal FilesPage(MainActivity activity, ServerItem server)
+        internal ServerItem Server { get; }
+        internal bool IsLive => !closed && (opening || client?.IsConnected == true);
+
+        internal FilesPage(ServerItem server, SshRoute route)
         {
-            this.activity = activity;
-            this.server = server;
-            route = activity.Route();
+            Server = server;
+            this.route = route;
+        }
+
+        internal void Attach(MainActivity activity)
+        {
             var content = activity.body;
             content.SetPadding(activity.Dp(activity.Gutter), 0, activity.Dp(activity.Gutter), activity.Dp(12));
             location = activity.Label("", 14, muted: true);
             content.AddView(location, activity.Match());
-            status = activity.Label("Подключение…", 14, muted: true);
+            status = activity.Label(statusMessage, 14, muted: true);
             content.AddView(status, activity.Match());
             var actions = activity.Row();
             actions.AddView(activity.ActionButton("Вверх", () => OpenDirectory(Parent(directory)), icon: Symbol.Up), activity.Share());
@@ -66,13 +79,43 @@ public sealed partial class MainActivity
             activity.Space(content, 8);
             rows = activity.Column();
             content.AddView(activity.Scroller(rows), activity.Match(1));
+            RenderDirectory();
         }
 
-        internal void Open() => _ = Run(async token =>
+        internal void Detach()
         {
-            client = await Task.Run(() => route.ConnectFiles(server, token), token);
-            await Load(client.WorkingDirectory, token);
-        });
+            location = status = null;
+            rows = null;
+        }
+
+        internal async Task Open()
+        {
+            opening = true;
+            SessionService.Update();
+            try
+            {
+                await Run(async token =>
+                {
+                    client = await Task.Run(() => route.ConnectFiles(Server, token), token);
+                    client.ErrorOccurred += (_, _) => sessionHandler.Post(() =>
+                    {
+                        if (!closed && client?.IsConnected == false)
+                        {
+                            SetStatus("Сеанс завершён");
+                            if (!busy) ReleaseRoute();
+                            SessionService.Update();
+                        }
+                    });
+                    await Load(client.WorkingDirectory, token);
+                });
+            }
+            finally
+            {
+                opening = false;
+                if (client?.IsConnected != true) ReleaseRoute();
+                SessionService.Update();
+            }
+        }
 
         private void OpenDirectory(string path)
         {
@@ -82,15 +125,22 @@ public sealed partial class MainActivity
 
         private async Task Load(string path, CancellationToken token)
         {
-            var entries = await Task.Run(async () =>
+            var files = await Task.Run(async () =>
             {
-                var files = new List<ISftpFile>();
+                var result = new List<ISftpFile>();
                 await foreach (var item in client.ListDirectoryAsync(path, token))
-                    if (item.Name is not "." and not "..") files.Add(item);
-                return files;
+                    if (item.Name is not "." and not "..") result.Add(item);
+                return result;
             }, token);
             token.ThrowIfCancellationRequested();
             directory = path;
+            entries = files;
+            RenderDirectory();
+        }
+
+        private void RenderDirectory()
+        {
+            if (rows == null || entries == null || sessionActivity is not { } activity) return;
             location.Text = directory;
             rows.RemoveAllViews();
             foreach (var item in entries.OrderBy(item => !item.IsDirectory).ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -114,36 +164,35 @@ public sealed partial class MainActivity
                 activity.Space(rows, 5);
             }
             if (entries.Count == 0) rows.AddView(activity.Label("Папка пуста", muted: true));
-            status.Text = "";
         }
 
         private Task Download(ISftpFile item) => Run(async token =>
         {
-            var uri = await activity.PickDocument(true, item.Name);
+            var uri = await AskSessionUi(token, activity => activity.PickDocument(true, item.Name));
             if (uri == null) return;
             await Task.Run(async () =>
             {
-                using var output = activity.ContentResolver!.OpenOutputStream(uri, "wt") ?? throw new IOException("Файл недоступен.");
+                using var output = Application.Context.ContentResolver!.OpenOutputStream(uri, "wt") ?? throw new IOException("Файл недоступен.");
                 await client.DownloadFileAsync(item.FullName, output, token);
             }, token);
         });
 
         private Task Upload() => Run(async token =>
         {
-            var uri = await activity.PickDocument(false, mime: "*/*");
+            var uri = await AskSessionUi(token, activity => activity.PickDocument(false, mime: "*/*"));
             if (uri == null) return;
             string name;
-            using (ICursor cursor = activity.ContentResolver!.Query(uri, [IOpenableColumns.DisplayName], null, null, null))
+            using (ICursor cursor = Application.Context.ContentResolver!.Query(uri, [IOpenableColumns.DisplayName], null, null, null))
                 name = cursor?.MoveToFirst() == true ? cursor.GetString(0) : null;
             string target = Child(name);
             bool exists = await client.ExistsAsync(target, token);
-            if (exists && !await activity.Confirm("Заменить файл?", name, "Заменить")) return;
+            if (exists && !await AskSessionUi(token, activity => activity.Confirm("Заменить файл?", name, "Заменить"))) return;
             string temp = Child(".remote-manager-" + Guid.NewGuid().ToString("N"));
             await Task.Run(async () =>
             {
                 try
                 {
-                    using var input = activity.ContentResolver!.OpenInputStream(uri) ?? throw new IOException("Файл недоступен.");
+                    using var input = Application.Context.ContentResolver!.OpenInputStream(uri) ?? throw new IOException("Файл недоступен.");
                     await client.UploadFileAsync(input, temp, canOverride: false, uploadProgress: null, cancellationToken: token);
                     if (exists) client.RenameFile(temp, target, isPosix: true);
                     else await client.RenameFileAsync(temp, target, token);
@@ -159,7 +208,7 @@ public sealed partial class MainActivity
 
         private Task CreateDirectory() => Run(async token =>
         {
-            string name = await activity.Prompt("Новая папка", "Название", secret: false);
+            string name = await AskSessionUi(token, activity => activity.Prompt("Новая папка", "Название", secret: false));
             if (name == null) return;
             await client.CreateDirectoryAsync(Child(name), token);
             await Load(directory, token);
@@ -167,7 +216,7 @@ public sealed partial class MainActivity
 
         private Task Rename(ISftpFile item) => Run(async token =>
         {
-            string name = await activity.Prompt("Переименовать", "Новое название", secret: false);
+            string name = await AskSessionUi(token, activity => activity.Prompt("Переименовать", "Новое название", secret: false));
             if (name == null) return;
             string path = Child(name);
             if (await client.ExistsAsync(path, token)) throw new IOException("Файл или папка с таким именем уже существует.");
@@ -177,7 +226,7 @@ public sealed partial class MainActivity
 
         private Task Delete(ISftpFile item) => Run(async token =>
         {
-            if (!await activity.Confirm("Удалить с сервера?", item.FullName, "Удалить")) return;
+            if (!await AskSessionUi(token, activity => activity.Confirm("Удалить с сервера?", item.FullName, "Удалить"))) return;
             if (item.IsDirectory && !item.IsSymbolicLink) await client.DeleteDirectoryAsync(item.FullName, token);
             else await client.DeleteFileAsync(item.FullName, token);
             await Load(directory, token);
@@ -199,27 +248,44 @@ public sealed partial class MainActivity
 
         private async Task Run(Func<CancellationToken, Task> work)
         {
-            if (busy || closed) return;
+            if (busy || closed || (!opening && client?.IsConnected != true)) return;
             busy = true;
-            status.Text = "Выполняется…";
+            SetStatus("Выполняется…");
             try { await work(cancellation.Token); }
             catch (Exception error) when (closed || error is OperationCanceledException) { }
-            catch (Exception error) { activity.Message("Файлы", error.Message); }
+            catch (Exception error) { sessionActivity?.Message("Файлы", error.Message); }
             finally
             {
                 busy = false;
                 if (closed) Release();
-                else status.Text = "";
+                else if (client?.IsConnected == true) SetStatus("");
+                else
+                {
+                    SetStatus("Сеанс завершён");
+                    ReleaseRoute();
+                }
+                SessionService.Update();
             }
+        }
+
+        private void SetStatus(string message)
+        {
+            statusMessage = message;
+            if (status != null) status.Text = message;
+        }
+
+        private void ReleaseRoute()
+        {
+            if (released) return;
+            released = true;
+            client = null;
+            _ = Task.Run(route.Dispose);
         }
 
         private void Release()
         {
-            _ = Task.Run(() =>
-            {
-                try { route.Dispose(); }
-                finally { cancellation.Dispose(); }
-            });
+            ReleaseRoute();
+            cancellation.Dispose();
         }
 
         public void Dispose()
@@ -227,7 +293,9 @@ public sealed partial class MainActivity
             if (closed) return;
             closed = true;
             cancellation.Cancel();
+            Detach();
             if (!busy) Release();
+            SessionService.Update();
         }
     }
 }

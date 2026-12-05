@@ -22,6 +22,7 @@ namespace RemoteManager.Mobile;
 
 [Activity(Label = "Remote Manager", Icon = "@mipmap/rm_launcher", MainLauncher = true, Exported = true,
     Theme = "@android:style/Theme.Material.NoActionBar",
+    LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.Keyboard,
     WindowSoftInputMode = SoftInput.AdjustResize)]
 public sealed partial class MainActivity : Activity
@@ -35,13 +36,21 @@ public sealed partial class MainActivity : Activity
     private string search = "";
     private ServerKind? filter;
     private int terminalSize = 14;
-    private readonly List<TerminalPage> terminals = new();
-    private readonly List<VncPage> desktops = new();
+    // The foreground service keeps this connection state alive between Activity instances.
+    private static readonly List<TerminalPage> terminals = new();
+    private static readonly List<VncPage> desktops = new();
+    private static readonly Handler sessionHandler = new(Looper.MainLooper!);
+    private static MainActivity sessionActivity;
+    private static FilesPage activeFiles;
+    private readonly CancellationTokenSource activityLifetime = new();
+    private TerminalPage activeTerminal;
     private VncPage activeDesktop;
-    private FilesPage activeFiles;
     private const int DocumentRequest = 81;
     private TaskCompletionSource<Uri> documentRequest;
     private BackCallback backCallback;
+
+    internal static bool HasLiveSessions => terminals.Any(session => session.IsLive) ||
+        desktops.Any(session => session.IsLive) || activeFiles?.IsLive == true;
 
     private Color Background => Color.ParseColor(dark ? "#101721" : "#F2F5FB");
     private Color Surface => Color.ParseColor(dark ? "#1B2533" : "#FFFFFF");
@@ -65,7 +74,8 @@ public sealed partial class MainActivity : Activity
         string directory = NoBackupFilesDir!.AbsolutePath;
         string ssh = Path.Combine(directory, ".ssh");
         Directory.CreateDirectory(ssh);
-        CoreSetup.Initialize(() => new AndroidCredentialStore(ApplicationContext!));
+        var application = ApplicationContext!;
+        CoreSetup.Initialize(() => new AndroidCredentialStore(application));
         catalog = new ServerCatalog(ssh, Path.Combine(directory, "tabs.xml"));
         catalog.Load();
 
@@ -79,8 +89,33 @@ public sealed partial class MainActivity : Activity
         }
         root.SetOnApplyWindowInsetsListener(new SystemInsets());
         SetContentView(root);
-        ShowServers();
+        sessionActivity = this;
+        RestoreSessionPage(savedInstanceState);
         StartUpdateChecks();
+    }
+
+    private void RestoreSessionPage(Bundle state)
+    {
+        var savedPage = (Page)(state?.GetInt("session-page", -1) ?? -1);
+        string id = state?.GetString("session-id");
+        if (savedPage == Page.Terminal && terminals.FirstOrDefault(session => session.Id == id) is { } terminal)
+            ShowTerminal(terminal);
+        else if (savedPage == Page.Desktop && desktops.FirstOrDefault(session => session.Id == id) is { } desktop)
+            ShowVnc(desktop);
+        else if ((savedPage == Page.Files || state == null) && activeFiles != null)
+            ShowFilesPage(activeFiles);
+        else if (savedPage == Page.Sessions || (state == null && (terminals.Count > 0 || desktops.Count > 0)))
+            ShowSessions();
+        else
+            ShowServers();
+    }
+
+    protected override void OnSaveInstanceState(Bundle outState)
+    {
+        base.OnSaveInstanceState(outState);
+        outState.PutInt("session-page", (int)page);
+        if (page == Page.Terminal) outState.PutString("session-id", activeTerminal?.Id);
+        if (page == Page.Desktop) outState.PutString("session-id", activeDesktop?.Id);
     }
 
     private sealed class SystemInsets : Java.Lang.Object, View.IOnApplyWindowInsetsListener
@@ -101,10 +136,16 @@ public sealed partial class MainActivity : Activity
         if (OperatingSystem.IsAndroidVersionAtLeast(33) && backCallback != null)
             OnBackInvokedDispatcher?.UnregisterOnBackInvokedCallback(backCallback);
         updateLifetime.Cancel();
+        activityLifetime.Cancel();
+        activityLifetime.Dispose();
         documentRequest?.TrySetResult(null);
-        foreach (var terminal in terminals) terminal.Dispose();
-        foreach (var desktop in desktops) desktop.Dispose();
-        activeFiles?.Dispose();
+        if (sessionActivity == this)
+        {
+            sessionActivity = null;
+            foreach (var terminal in terminals) terminal.Detach();
+            foreach (var desktop in desktops) desktop.Detach();
+            activeFiles?.Detach();
+        }
         base.OnDestroy();
     }
 
@@ -119,11 +160,7 @@ public sealed partial class MainActivity : Activity
     {
         if (archiveBusy) return;
         if (page == Page.Files)
-        {
-            activeFiles?.Dispose();
-            activeFiles = null;
-            ShowSessions();
-        }
+            CloseFiles();
         else if (page == Page.Updates) ShowSettings();
         else if (page is Page.Terminal or Page.Desktop) ShowSessions();
         else if (page != Page.Servers) ShowServers();
@@ -330,10 +367,10 @@ public sealed partial class MainActivity : Activity
         return result.Task;
     }
 
-    private Task<T> OnUi<T>(Func<Task<T>> action)
+    private static Task<T> OnSessionUi<T>(Func<Task<T>> action)
     {
         var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        RunOnUiThread(async () =>
+        sessionHandler.Post(async () =>
         {
             try { result.TrySetResult(await action()); }
             catch (Exception error) { result.TrySetException(error); }

@@ -5,6 +5,7 @@ using Android.Views;
 using Android.Widget;
 using Renci.SshNet;
 using RemoteManager.Catalog;
+using RemoteManager.Terminal;
 
 namespace RemoteManager.Mobile;
 
@@ -19,7 +20,7 @@ public sealed partial class MainActivity
 
         var session = newSession ? null : terminals.FirstOrDefault(entry => entry.Item.Key == item.Key);
         if (session != null) { ShowTerminal(session); return; }
-        session = new TerminalPage(this, item);
+        session = new TerminalPage(item);
         terminals.Add(session);
         ShowTerminal(session);
         session.Connect();
@@ -78,6 +79,8 @@ public sealed partial class MainActivity
 
     private void ShowTerminal(TerminalPage terminal)
     {
+        activeTerminal = terminal;
+        terminal.Attach(this);
         Begin(Page.Terminal, terminal.Item.Name, terminal.Item.Address, false, ShowSessions);
         var status = Row();
         status.SetPadding(Dp(12), Dp(4), Dp(8), Dp(4));
@@ -171,47 +174,76 @@ public sealed partial class MainActivity
     }
 
     private SshRoute Route() => new(catalog.SshDirectory, catalog.Servers.ToArray(),
-        (host, fingerprint, token) => OnUi(() => token.IsCancellationRequested
-            ? Task.FromResult(false) : Confirm("Ключ сервера", host + "\n\n" + fingerprint, "Доверять")),
-        (title, prompt, token) => OnUi(() => token.IsCancellationRequested
-            ? Task.FromResult<string>(null) : Prompt(title, prompt, secret: prompt != "Пользователь")));
+        (host, fingerprint, token) => AskSessionUi(token,
+            activity => activity.Confirm("Ключ сервера", host + "\n\n" + fingerprint, "Доверять")),
+        (title, prompt, token) => AskSessionUi(token,
+            activity => activity.Prompt(title, prompt, secret: prompt != "Пользователь")));
+
+    private static Task<T> AskSessionUi<T>(CancellationToken token, Func<MainActivity, Task<T>> prompt) =>
+        OnSessionUi(async () =>
+        {
+            if (token.IsCancellationRequested || sessionActivity is not { IsFinishing: false } activity) return default;
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, activity.activityLifetime.Token);
+            return await prompt(activity).WaitAsync(lifetime.Token);
+        });
 
     private sealed class TerminalPage : IDisposable
     {
-        private readonly MainActivity activity;
         private CancellationTokenSource cancellation;
         private Channel<Action<ShellStream>> output;
+        private TerminalScreen screen;
 
+        internal string Id { get; } = Guid.NewGuid().ToString("N");
         internal ServerItem Item { get; }
-        internal TerminalSurface Surface { get; }
+        internal TerminalSurface Surface { get; private set; }
         internal string Status { get; private set; } = "Подключение…";
         internal TextView StatusView { private get; set; }
+        internal bool IsLive => cancellation != null;
+        private (int Columns, int Rows) ScreenGrid => (screen.Engine.VisibleColumns, screen.Engine.VisibleRows);
 
-        internal TerminalPage(MainActivity activity, ServerItem item)
+        internal TerminalPage(ServerItem item)
         {
-            this.activity = activity;
             Item = item;
-            Surface = new TerminalSurface(activity, activity.terminalSize);
-            Surface.Send += bytes => output?.Writer.TryWrite(shell =>
-            {
-                shell.Write(bytes, 0, bytes.Length);
-                shell.Flush();
-            });
-            Surface.GridChanged += (cols, rows) => output?.Writer.TryWrite(shell => shell.ChangeWindowSize((uint)cols, (uint)rows, 0, 0));
+            screen = new TerminalScreen(80, 24, Write);
         }
 
-        internal void SetFontSize(int size) => Surface.SetFontSize(size);
+        private void Write(byte[] bytes) => output?.Writer.TryWrite(shell =>
+        {
+            shell.Write(bytes, 0, bytes.Length);
+            shell.Flush();
+        });
+
+        internal void Attach(MainActivity activity)
+        {
+            if (Surface != null) return;
+            Surface = new TerminalSurface(activity, activity.terminalSize, screen);
+            Surface.Send += Write;
+            Surface.GridChanged += (cols, rows) => output?.Writer.TryWrite(shell =>
+                shell.ChangeWindowSize((uint)cols, (uint)rows, 0, 0));
+        }
+
+        internal void Detach()
+        {
+            if (Surface?.Parent is ViewGroup parent) parent.RemoveView(Surface);
+            Surface = null;
+            StatusView = null;
+        }
+
+        internal void SetFontSize(int size) => Surface?.SetFontSize(size);
 
         internal void Connect()
         {
+            if (sessionActivity is not { } activity) return;
             cancellation?.Cancel();
             var job = new CancellationTokenSource();
             cancellation = job;
+            SessionService.Update();
             var writes = Channel.CreateBounded<Action<ShellStream>>(512);
             output = writes;
-            Surface.Reset();
+            var grid = Surface?.Grid ?? ScreenGrid;
+            screen = new TerminalScreen(grid.Columns, grid.Rows, Write);
+            Surface?.SetScreen(screen);
             SetStatus("Подключение…");
-            var grid = Surface.Grid;
             var route = activity.Route();
             _ = Task.Run(async () =>
             {
@@ -221,13 +253,13 @@ public sealed partial class MainActivity
                     using var client = await route.ConnectShell(Item, token);
                     using var shell = client.CreateShellStream("xterm-256color", (uint)grid.Columns, (uint)grid.Rows, 0, 0, 16384);
                     using var stopShell = token.Register(shell.Dispose);
-                    await activity.OnUi(() =>
+                    await OnSessionUi(() =>
                     {
                         if (cancellation == job && !token.IsCancellationRequested)
                         {
                             SetStatus("Подключено");
-                            activity.catalog.RecordRecent(Item);
-                            var current = Surface.Grid;
+                            sessionActivity?.catalog.RecordRecent(Item);
+                            var current = ScreenGrid;
                             writes.Writer.TryWrite(active => active.ChangeWindowSize((uint)current.Columns, (uint)current.Rows, 0, 0));
                         }
                         return Task.FromResult(true);
@@ -249,15 +281,20 @@ public sealed partial class MainActivity
                 {
                     writes.Writer.TryComplete();
                     route.Dispose();
-                    activity.RunOnUiThread(() =>
+                    sessionHandler.Post(() =>
                     {
-                        if (cancellation == job) { cancellation = null; output = null; }
+                        if (cancellation == job)
+                        {
+                            cancellation = null;
+                            output = null;
+                            SessionService.Update();
+                        }
                         job.Dispose();
                     });
                 }
             });
 
-            void Report(string message) => activity.RunOnUiThread(() =>
+            void Report(string message) => sessionHandler.Post(() =>
             {
                 if (cancellation == job) SetStatus(message);
             });
@@ -269,9 +306,13 @@ public sealed partial class MainActivity
             for (int count; (count = await shell.ReadAsync(data, 0, data.Length, job.Token)) != 0;)
             {
                 var chunk = data[..count];
-                await activity.OnUi(() =>
+                await OnSessionUi(() =>
                 {
-                    if (cancellation == job && !job.IsCancellationRequested) Surface.Feed(chunk);
+                    if (cancellation == job && !job.IsCancellationRequested)
+                    {
+                        screen.Feed(chunk);
+                        Surface?.Invalidate();
+                    }
                     return Task.FromResult(true);
                 });
             }
@@ -286,7 +327,7 @@ public sealed partial class MainActivity
         {
             Status = value;
             if (StatusView != null) StatusView.Text = value;
-            if (activity.page == Page.Sessions && activity.terminals.Contains(this)) activity.ShowSessions();
+            if (sessionActivity is { page: Page.Sessions } activity && terminals.Contains(this)) activity.ShowSessions();
         }
 
         public void Dispose()
@@ -296,7 +337,8 @@ public sealed partial class MainActivity
             output?.Writer.TryComplete();
             output = null;
             if (active != null) _ = active.CancelAsync();
-            StatusView = null;
+            Detach();
+            SessionService.Update();
         }
     }
 }

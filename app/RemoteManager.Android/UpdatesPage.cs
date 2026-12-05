@@ -168,7 +168,7 @@ public sealed partial class MainActivity
     private async Task RequestInstall()
     {
         if (downloadedUpdate == null || IsFinishing || IsDestroyed) return;
-        if (terminals.Count + desktops.Count > 0 &&
+        if (HasLiveSessions &&
             !await Confirm("Установить обновление?", "Во время установки открытые сеансы завершатся.", "Продолжить")) return;
         try
         {

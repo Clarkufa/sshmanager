@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <queries><package android:name="com.freerdp.afreerdp" /></queries>
   <application android:icon="@mipmap/rm_launcher" android:roundIcon="@mipmap/rm_launcher"
-    android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="false" />
+    android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="false">
+    <service android:name="io.github.clarkufa.remotemanager.SessionService" android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Maintain user-started SSH terminals and port forwards, SFTP transfers, and interactive VNC sessions while the app is in the background." />
+    </service>
+  </application>
 </manifest>
