@@ -46,6 +46,7 @@ public sealed partial class MainActivity : Activity
     private TerminalPage activeTerminal;
     private VncPage activeDesktop;
     private const int DocumentRequest = 81;
+    private const int NotificationRequest = 83;
     private TaskCompletionSource<Uri> documentRequest;
     private BackCallback backCallback;
 
@@ -390,6 +391,23 @@ public sealed partial class MainActivity : Activity
         try { StartActivityForResult(intent, DocumentRequest); }
         catch (Exception error) { documentRequest = null; request.TrySetException(error); }
         return request.Task;
+    }
+
+    /// <summary>Android 13 hides the notification of active sessions until the user allows it. Asked once, with the first session.</summary>
+    internal static void AskForNotifications()
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(33) || sessionActivity is not { IsFinishing: false } activity ||
+            activity.CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) == Permission.Granted) return;
+        var prefs = activity.GetPreferences(FileCreationMode.Private)!;
+        if (prefs.GetBoolean("notifications-asked", false)) return;
+        prefs.Edit()!.PutBoolean("notifications-asked", true)!.Apply();
+        activity.RequestPermissions([global::Android.Manifest.Permission.PostNotifications], NotificationRequest);
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NotificationRequest && grantResults.Contains(Permission.Granted)) SessionService.Refresh();
     }
 
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent data)

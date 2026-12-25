@@ -269,13 +269,11 @@ public sealed partial class MainActivity
         var groupNames = new[] { "Без вкладки" }.Concat(groups.Select(group => group.Name)).ToArray();
         int groupIndex = Array.FindIndex(groups, group => group.Id == item?.TabId) + 1;
         Button groupButton = null;
-        groupButton = ActionButton(groupNames[groupIndex], () =>
-            DialogBuilder().SetTitle("Вкладка")!.SetSingleChoiceItems(groupNames, groupIndex, (sender, e) =>
-            {
-                groupIndex = e.Which;
-                ((AlertDialog)sender!).Dismiss();
-                UpdateGroup();
-            })!.Show());
+        groupButton = ActionButton(groupNames[groupIndex], () => ShowPicker("Вкладка", groupNames, groupIndex, index =>
+        {
+            groupIndex = index;
+            UpdateGroup();
+        }));
         void UpdateGroup() => groupButton.Text = groupNames[groupIndex];
         groupButton.SetCompoundDrawablesRelative(IconDrawable(Symbol.Layers, Ink, 20), null,
             IconDrawable(Symbol.Chevron, Muted, 16), null);
@@ -311,6 +309,7 @@ public sealed partial class MainActivity
                         var old = item == null ? null : document.Connections().FirstOrDefault(connection =>
                             connection.Alias.Equals(item.Name, StringComparison.OrdinalIgnoreCase))
                             ?? throw new InvalidOperationException("Сервер уже удалён.");
+                        var previous = PasswordTarget.From(old);
                         var values = new ConnectionValues
                         {
                             Alias = alias,
@@ -323,7 +322,7 @@ public sealed partial class MainActivity
                         };
                         if (pendingKey != null)
                         {
-                            string relative = "mobile-keys/" + id;
+                            string relative = ImportedKeys + "/" + id;
                             keyPath = Path.Combine(catalog.SshDirectory, relative);
                             Directory.CreateDirectory(Path.GetDirectoryName(keyPath)!);
                             using (var file = new FileStream(keyPath, new FileStreamOptions
@@ -339,15 +338,7 @@ public sealed partial class MainActivity
                         {
                             var target = PasswordTarget.From(alias, address, account, number.ToString());
                             if (target == null) throw new ArgumentException("Укажите пользователя SSH и допустимый адрес.");
-                            var previous = PasswordTarget.From(old);
-                            bool renamed = previous?.SameDestination(target) == true && previous.Id != target.Id;
-                            var bytes = secret.Length != 0 ? SshPasswords.Encode(secret) : renamed ? SshPasswords.Read(previous) : null;
-                            try
-                            {
-                                if (bytes != null) passwords.Add(target, bytes);
-                                if (renamed) passwords.Add(previous, null);
-                            }
-                            finally { SshPasswords.Clear(bytes); }
+                            passwords.AddEdit(previous, target, secret, document);
                             config.Save(document, passwords);
                         }
                         profileSaved = true;
@@ -395,11 +386,18 @@ public sealed partial class MainActivity
         };
     }
 
+    /// <summary>The folder of .ssh with the key files chosen in the editor.</summary>
+    private const string ImportedKeys = "mobile-keys";
+
     private async Task DeleteProfile(ServerItem item)
     {
-        if (archiveBusy || !await Confirm("Удалить подключение?", item.Name, "Удалить")) return;
+        string warning = item.Ssh != null ? "Сохранённый пароль и импортированный ключ тоже будут удалены." : "Сохранённый пароль тоже будет удалён.";
+        if (archiveBusy || !await Confirm("Удалить подключение?", item.Name + "\n\n" + warning, "Удалить")) return;
         try
         {
+            // The password first: when the store refuses, the profile stays and can be deleted again.
+            if (item.Rdp != null) RdpPasswords.Set(item.Rdp, null);
+            if (item.Vnc != null) VncPasswords.Set(item.Vnc, null);
             if (item.Ssh != null)
             {
                 var file = new ConfigFile(catalog.ConfigPath);
@@ -407,8 +405,15 @@ public sealed partial class MainActivity
                 var connection = config.Connections().FirstOrDefault(entry => entry.Alias.Equals(item.Name, StringComparison.OrdinalIgnoreCase));
                 if (connection != null)
                 {
+                    var target = PasswordTarget.From(connection);
+                    var keys = connection.Keys.ToArray();
                     config.Delete(connection);
-                    file.Save(config);
+                    using (var passwords = new PasswordUpdates())
+                    {
+                        passwords.AddRemoval(target, config);
+                        file.Save(config, passwords);
+                    }
+                    foreach (string key in KeyFiles.Orphaned(catalog.SshDirectory, ImportedKeys, keys, config)) File.Delete(key);
                 }
             }
             ChangeCatalog(groups =>
@@ -420,6 +425,49 @@ public sealed partial class MainActivity
             });
         }
         catch (Exception error) { Message("Не удалось удалить", error.Message); }
+    }
+
+    /// <summary>A list to choose one entry from, with a search field on top. The pinned entry stays whatever is typed.</summary>
+    private void ShowPicker(string title, string[] labels, int selected, Action<int> choose, int pinned = -1)
+    {
+        var form = Column();
+        form.SetPadding(Dp(16), Dp(12), Dp(16), 0);
+        var query = Input("Поиск");
+        query.SetCompoundDrawablesRelative(IconDrawable(Symbol.Search, Muted, 20), null, null, null);
+        query.CompoundDrawablePadding = Dp(10);
+        form.AddView(query, Match());
+        Space(form, 8);
+        var list = Column();
+        var scroll = Scroller(list);
+        form.AddView(scroll, Match());
+        var dialog = DialogBuilder().SetTitle(title)!.SetView(form)!.SetNegativeButton("Отмена", (_, _) => { })!.Create()!;
+
+        void Refresh()
+        {
+            list.RemoveAllViews();
+            string words = (query.Text ?? "").Trim();
+            bool Matches(int index) => labels[index].Contains(words, StringComparison.CurrentCultureIgnoreCase);
+            if (!Enumerable.Range(0, labels.Length).Any(Matches))
+            {
+                var empty = Label("Ничего не найдено", muted: true);
+                empty.SetPadding(Dp(12), Dp(14), Dp(12), Dp(14));
+                list.AddView(empty, Match());
+            }
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int index = i;
+                if (!Matches(index) && index != pinned) continue;
+                list.AddView(ActionButton(labels[index], () => { dialog.Dismiss(); choose(index); },
+                    selected: index == selected, icon: index == selected ? Symbol.Check : 0, quiet: true, alignStart: true), Match());
+                Space(list, 4);
+            }
+        }
+
+        query.TextChanged += (_, _) => Refresh();
+        Refresh();
+        dialog.Show();
+        // Every row and the gap below it are two views, so the chosen row is number selected * 2.
+        scroll.Post(() => scroll.ScrollTo(0, Math.Max(0, (list.GetChildAt(selected * 2)?.Top ?? 0) - Dp(52))));
     }
 
     private static string ProxyDisplay(string value) =>
@@ -435,12 +483,11 @@ public sealed partial class MainActivity
         int active = ProxyDisplay(current) == "Напрямую" ? 0 :
             Array.FindIndex(aliases, alias => alias.Equals(current, StringComparison.OrdinalIgnoreCase)) + 1;
         if (active == 0 && ProxyDisplay(current) != "Напрямую") active = labels.Length - 1;
-        DialogBuilder().SetTitle("Переход через (ProxyJump)")!.SetSingleChoiceItems(labels, active, (sender, e) =>
+        ShowPicker("Переход через (ProxyJump)", labels, active, index =>
         {
-            ((AlertDialog)sender!).Dismiss();
-            if (e.Which == labels.Length - 1) _ = EnterAddress();
-            else select(e.Which == 0 ? "" : aliases[e.Which - 1]);
-        })!.SetNegativeButton("Отмена", (_, _) => { })!.Show();
+            if (index == labels.Length - 1) _ = EnterAddress();
+            else select(index == 0 ? "" : aliases[index - 1]);
+        }, pinned: labels.Length - 1);
 
         async Task EnterAddress()
         {

@@ -315,6 +315,35 @@ namespace SshManager
             if (profile != null) Add(VncPasswords.Name(profile.Id), profile.User.Length == 0 ? "-" : profile.User, value, CatalogKind.Vnc);
         }
 
+        /// <summary>
+        /// The password of an SSH connection being saved: the typed one, or the saved one when only the alias changed
+        /// (the alias is part of the name it is stored under). The previous entry goes once nothing in
+        /// <paramref name="next"/>, the config about to be written, uses it.
+        /// </summary>
+        public void AddEdit(PasswordTarget previous, PasswordTarget target, string password, ConfigDocument next)
+        {
+            bool typed = !String.IsNullOrEmpty(password);
+            if (typed && target == null)
+                throw new ArgumentException("Для входа по сохранённому паролю укажите SSH-пользователя и обычный DNS-адрес или IP без подстановок.");
+            bool moved = previous != null && (target == null || SshPasswords.Name(previous) != SshPasswords.Name(target));
+            var value = typed ? SshPasswords.Encode(password) : moved && previous.SameDestination(target) ? SshPasswords.Read(previous) : null;
+            try
+            {
+                if (value != null) Add(target, value);
+                if (moved) AddRemoval(previous, next);
+            }
+            finally { SshPasswords.Clear(value); }
+        }
+
+        /// <summary>Forgets a password unless a connection in <paramref name="next"/> still uses it.</summary>
+        public void AddRemoval(PasswordTarget target, ConfigDocument next)
+        {
+            if (target == null) return;
+            string name = SshPasswords.Name(target);
+            if (next.Connections().Select(PasswordTarget.From).Any(used => used != null && SshPasswords.Name(used) == name)) return;
+            Add(target, null);
+        }
+
         private void Add(string name, string user, byte[] value, CatalogKind kind)
         {
             var before = SshPasswords.Read(name);

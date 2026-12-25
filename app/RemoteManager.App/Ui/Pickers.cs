@@ -10,19 +10,14 @@ namespace RemoteManager.Ui;
 /// current value even when it is not among them, and action entries such as «Выбрать файл…» that ask for a value
 /// and select it.
 /// </summary>
-internal sealed class PickerBox : ComboBox
+internal sealed class PickerBox : SelectBox
 {
-    protected override Type StyleKeyOverride => typeof(ComboBox);
-
     private readonly List<(string Label, string Value, Func<Task<string>> Ask)> entries = new();
     private int previous;
 
     public PickerBox()
     {
-        HorizontalAlignment = HorizontalAlignment.Stretch;
-        MinHeight = 34;
-        MaxDropDownHeight = 320;
-        SelectionChanged += async (_, _) =>
+        SelectionChanged += async () =>
         {
             if (SelectedIndex < 0 || SelectedIndex >= entries.Count) return;
             var ask = entries[SelectedIndex].Ask;
@@ -37,14 +32,14 @@ internal sealed class PickerBox : ComboBox
     public PickerBox Choice(string label, string value)
     {
         entries.Add((label, value, null));
-        Items.Add(new ComboBoxItem { Content = label });
+        Add(label);
         return this;
     }
 
     public PickerBox Action(string label, Func<Task<string>> ask)
     {
         entries.Add((label, null, ask));
-        Items.Add(new ComboBoxItem { Content = label, FontStyle = FontStyle.Italic });
+        Add(label, pinned: true);
         return this;
     }
 
@@ -61,7 +56,7 @@ internal sealed class PickerBox : ComboBox
                 index = entries.FindIndex(entry => entry.Ask != null);
                 if (index < 0) index = entries.Count;
                 entries.Insert(index, (value, value, null));
-                Items.Insert(index, new ComboBoxItem { Content = value });
+                Insert(index, value);
             }
             previous = index;
             SelectedIndex = index;
@@ -80,7 +75,7 @@ internal sealed class ForwardList : StackPanel
     };
 
     private readonly StackPanel rows = new() { Spacing = 6 };
-    private readonly List<(ComboBox Kind, TextBox Address, Control Row)> items = new();
+    private readonly List<(SelectBox Kind, TextBox Address, Control Row)> items = new();
 
     public ForwardList()
     {
@@ -93,11 +88,11 @@ internal sealed class ForwardList : StackPanel
 
     public void Add(int kind, string address)
     {
-        var choice = new ComboBox { MinHeight = 34, Width = 130 };
-        foreach (var each in Kinds) choice.Items.Add(each.Label);
+        var choice = new SelectBox { Width = 130 };
+        foreach (var each in Kinds) choice.Add(each.Label);
         choice.SelectedIndex = kind;
         var field = Dialog.Input(address, Kinds[kind].Hint);
-        choice.SelectionChanged += (_, _) => field.Watermark = Kinds[Math.Max(0, choice.SelectedIndex)].Hint;
+        choice.SelectionChanged += () => field.Watermark = Kinds[Math.Max(0, choice.SelectedIndex)].Hint;
         var remove = new Button { Content = "×", Classes = { "quiet" }, Width = 30, Height = 30, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center };
         ToolTip.SetTip(remove, "Убрать проброс");
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };

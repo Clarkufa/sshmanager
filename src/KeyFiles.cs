@@ -21,6 +21,19 @@ namespace SshManager
             return path.Replace("%", "%%");
         }
 
+        /// <summary>
+        /// Files of the keys the app itself imported into <paramref name="folder"/> of .ssh (their names are GUIDs) that a
+        /// deleted connection used and <paramref name="next"/> does not mention. Other keys belong to the user.
+        /// </summary>
+        public static string[] Orphaned(string directory, string folder, IEnumerable<Identity> removed, ConfigDocument next)
+        {
+            string prefix = "~/.ssh/" + folder + "/", config = next.ToString();
+            return removed.Where(key => key.Value.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(key => key.Value.Substring(prefix.Length))
+                .Where(id => Guid.TryParseExact(id, "N", out _) && config.IndexOf(id, StringComparison.OrdinalIgnoreCase) < 0)
+                .Distinct().Select(id => Path.Combine(directory, folder, id)).ToArray();
+        }
+
         internal static bool IsPrivateKey(string path)
         {
             return IsPrivateHeader(ReadHeader(path));

@@ -113,7 +113,7 @@ public class WindowTests : IDisposable
         Settle();
         var pickers = dialog.GetVisualDescendants().OfType<PickerBox>().ToList();
         Assert.Equal(2, pickers.Count); // «Ключ» and «Переход через»
-        var jumpChoices = pickers[1].Items.OfType<ComboBoxItem>().Select(item => item.Content as string).ToList();
+        var jumpChoices = pickers[1].Labels;
         Assert.Contains("Напрямую", jumpChoices);
         Assert.Contains("bastion", jumpChoices);
         Assert.Contains("Другой адрес…", jumpChoices);

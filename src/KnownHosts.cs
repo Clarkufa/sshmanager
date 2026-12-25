@@ -75,6 +75,18 @@ namespace SshManager
             return port == 22 ? host : "[" + host + "]:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
+        /// <summary>
+        /// The host key algorithms to offer a server: those of its saved keys first, as OpenSSH does. Otherwise a server
+        /// with several keys answers with another one, and it looks as if its key had changed. Certificates are left out:
+        /// known_hosts lines hold plain keys.
+        /// </summary>
+        public static string[] HostKeyOrder(IEnumerable<string> supported, IEnumerable<string> savedTypes)
+        {
+            var saved = new HashSet<string>(savedTypes, StringComparer.Ordinal);
+            return supported.Where(name => name.IndexOf("-cert-", StringComparison.Ordinal) < 0)
+                .OrderBy(name => saved.Contains(name.StartsWith("rsa-sha2-", StringComparison.Ordinal) ? "ssh-rsa" : name) ? 0 : 1).ToArray();
+        }
+
         /// <summary>UserKnownHostsFile as OpenSSH reads it: empty — the default file; `~` and `%d` — the home folder, `%u` — the user.</summary>
         public static string Resolve(string configured)
         {

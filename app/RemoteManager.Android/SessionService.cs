@@ -34,6 +34,7 @@ public sealed class SessionService : Service
         {
             context.StartForegroundService(intent);
             starting = true;
+            MainActivity.AskForNotifications();
         }
         catch (Java.Lang.IllegalStateException error)
         {
@@ -41,7 +42,19 @@ public sealed class SessionService : Service
         }
     }
 
+    /// <summary>Android does not show a notification posted before the permission was granted: post it again.</summary>
+    internal static void Refresh() => running?.Show();
+
     public override StartCommandResult OnStartCommand(Intent intent, StartCommandFlags flags, int startId)
+    {
+        Show();
+        starting = false;
+        running = this;
+        Update();
+        return StartCommandResult.NotSticky;
+    }
+
+    private void Show()
     {
         using var manager = (NotificationManager)GetSystemService(NotificationService);
         using var channel = new NotificationChannel(ChannelId, "Удалённые сеансы", NotificationImportance.Low);
@@ -60,10 +73,6 @@ public sealed class SessionService : Service
             .SetShowWhen(false)
             .Build();
         StartForeground(NotificationId, notification);
-        starting = false;
-        running = this;
-        Update();
-        return StartCommandResult.NotSticky;
     }
 
     public override IBinder OnBind(Intent intent) => null;

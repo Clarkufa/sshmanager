@@ -26,7 +26,7 @@ internal sealed class ServerDialog : Dialog
     private readonly PickerBox key = new(), jump = new();
     private readonly ForwardList forwards = new();
     private readonly TextBox password = Input().With(box => box.PasswordChar = '•');
-    private readonly ComboBox tab, via;
+    private readonly SelectBox tab, via;
 
     public ServerDialog(Window owner, ServerCatalog catalog, ServerItem editing = null, ServerKind kind = ServerKind.Ssh) : base(owner, 560)
     {
@@ -172,6 +172,8 @@ internal sealed class ServerDialog : Dialog
         return Saved ? null : ErrorText ?? "not saved";
     }
 
+    internal string PasswordForTest { set => password.Text = value; }
+
     internal void DeleteForTest() { Delete(); Saved = true; }
 
     /// <summary>"LocalForward 8080 localhost:80" → "L 8080 localhost:80" (how the field shows it).</summary>
@@ -228,6 +230,7 @@ internal sealed class ServerDialog : Dialog
         var connection = editing == null ? null
             : document.Connections().FirstOrDefault(item => item.Alias.Equals(editing.Name, StringComparison.OrdinalIgnoreCase))
               ?? throw new InvalidOperationException("Сервер уже удалён из config. Обновите список.");
+        var previous = PasswordTarget.From(connection);
         var keys = connection?.Keys ?? new List<Identity>();
         string wanted = key.Value.Trim(), first = keys.FirstOrDefault()?.Value ?? "";
         if (wanted != first)
@@ -242,18 +245,20 @@ internal sealed class ServerDialog : Dialog
             Keys = keys, ProxyJump = jump.Value.Trim(), Forwards = forwards.Lines(),
         };
         document.Update(connection, values);
-        file.Save(document);
+        using (var passwords = new PasswordUpdates())
+        {
+            passwords.AddEdit(previous, PasswordTarget.From(values.Alias, values.HostName, values.User, values.Port), password.Text, document);
+            file.Save(document, passwords);
+        }
         new GroupFile(catalog.TabsFile).Update(groups =>
         {
-            if (editing != null) groups.Move(editing.Name, null);
+            if (editing != null)
+            {
+                groups.Move(editing.Name, null);
+                groups.RenameKey(editing.Key, Groups.Key(values.Alias));
+            }
             groups.Move(values.Alias, TabId);
         });
-        if (password.Text.Length > 0)
-        {
-            var bytes = SshPasswords.Encode(password.Text);
-            try { SshPasswords.Set(PasswordTarget.From(values.Alias, values.HostName, values.User, values.Port), bytes); }
-            finally { SshPasswords.Clear(bytes); }
-        }
     }
 
     private void SaveRdp()
@@ -283,14 +288,25 @@ internal sealed class ServerDialog : Dialog
                 var file = new ConfigFile(catalog.ConfigPath);
                 var document = file.Load();
                 var connection = document.Connections().FirstOrDefault(item => item.Alias.Equals(editing.Name, StringComparison.OrdinalIgnoreCase));
-                if (connection != null) { document.Delete(connection); file.Save(document); }
-                new GroupFile(catalog.TabsFile).Update(groups => groups.Move(editing.Name, null));
+                if (connection != null)
+                {
+                    var target = PasswordTarget.From(connection);
+                    document.Delete(connection);
+                    using var passwords = new PasswordUpdates();
+                    passwords.AddRemoval(target, document);
+                    file.Save(document, passwords);
+                }
+                if (document.Connections().Any(item => item.Alias.Equals(editing.Name, StringComparison.OrdinalIgnoreCase))) break;
+                new GroupFile(catalog.TabsFile).Update(groups => { groups.Move(editing.Name, null); groups.RenameKey(editing.Key, null); });
                 break;
+            // The password first: when the store refuses, the profile stays and can be deleted again.
             case ServerKind.Rdp:
-                new GroupFile(catalog.TabsFile).Update(groups => groups.Desktops.RemoveAll(item => item.Id == editing.Rdp.Id));
+                RdpPasswords.Set(editing.Rdp, null);
+                new GroupFile(catalog.TabsFile).Update(groups => { groups.Desktops.RemoveAll(item => item.Id == editing.Rdp.Id); groups.RenameKey(editing.Key, null); });
                 break;
             case ServerKind.Vnc:
-                new GroupFile(catalog.TabsFile).Update(groups => groups.Vnc.RemoveAll(item => item.Id == editing.Vnc.Id));
+                VncPasswords.Set(editing.Vnc, null);
+                new GroupFile(catalog.TabsFile).Update(groups => { groups.Vnc.RemoveAll(item => item.Id == editing.Vnc.Id); groups.RenameKey(editing.Key, null); });
                 break;
         }
     }

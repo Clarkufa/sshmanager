@@ -285,6 +285,8 @@ internal sealed class TerminalSurface : View
 
     internal void Paste(string text)
     {
+        text = TerminalScreen.PreparePaste(text);
+        if (text.Length == 0) return;
         if (screen.Engine.BracketedPasteMode)
             Emit(Encoding.UTF8.GetBytes("\x1b[200~" + text + "\x1b[201~"), false);
         else Emit(Encoding.UTF8.GetBytes(text), false);

@@ -148,6 +148,7 @@ internal sealed class SshRoute(
             port = (int)Forward(upstream, server.Host, (uint)server.Port).BoundPort;
         }
         var info = new ConnectionInfo(host, port, user, methods.ToArray()) { Timeout = TimeSpan.FromSeconds(15) };
+        OrderHostKeys(info, server);
         var client = create(info);
         resources.Add(client);
         client.KeepAliveInterval = TimeSpan.FromSeconds(25);
@@ -165,6 +166,19 @@ internal sealed class SshRoute(
 
     private Task<string> Prompt(string title, string message, CancellationToken cancellation) =>
         prompt(title, message, cancellation).WaitAsync(cancellation);
+
+    private void OrderHostKeys(ConnectionInfo info, ServerItem server)
+    {
+        string host = KnownHostsFile.HostName(server.Host, server.Port);
+        string[] saved;
+        lock (TrustLock)
+            saved = KnownHostsFile.Load(Path.Combine(sshDirectory, "known_hosts")).Entries
+                .Where(entry => entry.Marker.Length == 0 && entry.IsFor(host)).Select(entry => entry.KeyType).ToArray();
+        var algorithms = info.HostKeyAlgorithms;
+        string[] order = KnownHostsFile.HostKeyOrder(algorithms.Keys, saved);
+        foreach (string name in algorithms.Keys.Except(order).ToArray()) algorithms.Remove(name);
+        for (int i = 0; i < order.Length; i++) algorithms.SetPosition(order[i], i);
+    }
 
     private bool AcceptKey(ServerItem server, HostKeyEventArgs args, CancellationToken cancellation)
     {

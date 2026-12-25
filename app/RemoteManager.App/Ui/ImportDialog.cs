@@ -20,7 +20,7 @@ internal sealed class ImportDialog : Dialog
     private readonly StackPanel rows = new() { Spacing = 2 };
     private readonly TextBlock status = UiKit.Text("Выберите источник. Пароли из других программ не переносятся.", 12, color: "Muted").With(text => text.TextWrapping = TextWrapping.Wrap);
     private readonly List<(CheckBox Box, FoundConnection Item)> found = new();
-    private readonly ComboBox tab;
+    private readonly SelectBox tab;
     private readonly List<string> tabIds = new() { null };
 
     /// <summary>What happened, for the window to show after saving.</summary>

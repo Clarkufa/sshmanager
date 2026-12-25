@@ -14,7 +14,7 @@ internal sealed class SettingsDialog : Dialog
     private readonly List<Button> themes = new();
     private bool dark;
     private readonly TextBox size, scrollback, defaultUser, defaultPort;
-    private readonly ComboBox font;
+    private readonly SelectBox font;
     private readonly List<string> fonts = new() { "" };
     private readonly CheckBox reconnect, tray, updates;
 
@@ -49,7 +49,7 @@ internal sealed class SettingsDialog : Dialog
 
     /// <summary>The installed fixed-width fonts, each shown in itself; first «По умолчанию» (JetBrains Mono, Cascadia
     /// Mono, Consolas, Menlo… whichever exists). A font is fixed-width when «iiii» and «WWWW» measure the same.</summary>
-    private ComboBox FontChoice(string current)
+    private SelectBox FontChoice(string current)
     {
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var family in FontManager.Current.SystemFonts)
@@ -65,9 +65,9 @@ internal sealed class SettingsDialog : Dialog
         }
         if (!string.IsNullOrWhiteSpace(current)) names.Add(current.Trim());
         fonts.AddRange(names);
-        var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 34, MaxDropDownHeight = 320 };
-        box.Items.Add(new ComboBoxItem { Content = "По умолчанию (JetBrains Mono, Cascadia Mono, Consolas…)" });
-        foreach (var name in names) box.Items.Add(new ComboBoxItem { Content = name, FontFamily = new FontFamily(name) });
+        var box = new SelectBox();
+        box.Add("По умолчанию (JetBrains Mono, Cascadia Mono, Consolas…)");
+        foreach (var name in names) box.Add(name, new FontFamily(name));
         box.SelectedIndex = Math.Max(0, fonts.FindIndex(name => string.Equals(name, current?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)));
         return box;
     }

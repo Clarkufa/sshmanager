@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using VtNetCore.VirtualTerminal;
 using VtNetCore.XTermParser;
 
@@ -26,6 +27,14 @@ public sealed class TerminalScreen
         parser.Feed(bytes);
         if (HistoryOffset > 0)
             HistoryOffset = Math.Clamp(HistoryOffset + Engine.ViewPort.TopRow - top, 0, Engine.ViewPort.TopRow);
+    }
+
+    /// <summary>Clipboard text as typed input: line ends become Enter; escape sequences and control characters, which
+    /// could end a bracketed paste early or press keys, are dropped.</summary>
+    public static string PreparePaste(string text)
+    {
+        text = Regex.Replace(text ?? "", @"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\^\[\[20[01]~", "");
+        return Regex.Replace(text.Replace("\r\n", "\r").Replace('\n', '\r'), @"[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f]", "");
     }
 
     /// <summary>The text of the visible rows (tests and accessibility).</summary>

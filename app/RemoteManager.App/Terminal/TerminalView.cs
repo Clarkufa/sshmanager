@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -399,9 +398,7 @@ public sealed class TerminalView : Control, RemoteManager.Ui.ISessionView
     {
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null || !IsRunning) return;
-        var text = await clipboard.TryGetTextAsync() ?? "";
-        text = Regex.Replace(text, @"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\^\[\[20[01]~", "");
-        text = Regex.Replace(text.Replace("\r\n", "\r").Replace('\n', '\r'), @"[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f]", "");
+        var text = TerminalScreen.PreparePaste(await clipboard.TryGetTextAsync());
         if (text.Length > 0) Send(Encoding.UTF8.GetBytes(text));
     }
 }

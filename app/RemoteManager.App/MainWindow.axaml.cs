@@ -775,7 +775,7 @@ public partial class MainWindow : Window
     private async void DeleteServer(ServerItem item)
     {
         string where = item.Kind == ServerKind.Ssh ? "Строка Host будет удалена из " + catalog.ConfigPath + "." : "Профиль будет удалён из настроек приложения.";
-        if (await AskDialog.Show(this, "Удалить «" + item.Name + "»?", where + " Вернуть его можно только из резервной копии.", "Удалить", "Отмена") != 0) return;
+        if (await AskDialog.Show(this, "Удалить «" + item.Name + "»?", where + " Сохранённый пароль тоже будет удалён. Вернуть их можно только из резервной копии.", "Удалить", "Отмена") != 0) return;
         try { new ServerDialog(this, catalog, item).DeleteForTest(); Reload(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { StatusLeft.Text = error.Message; }
     }

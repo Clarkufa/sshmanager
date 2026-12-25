@@ -10,12 +10,13 @@ namespace RemoteManager.Mobile;
 
 public sealed partial class MainActivity
 {
-    private void ShowFiles(ServerItem item)
+    private async void ShowFiles(ServerItem item)
     {
         if (archiveBusy) return;
         var ssh = item.Kind == ServerKind.Ssh ? item : catalog.Servers.FirstOrDefault(entry => entry.Kind == ServerKind.Ssh &&
             entry.Name.Equals(item.Vnc?.FilesVia, StringComparison.OrdinalIgnoreCase));
         if (ssh == null) { Message("Файлы", "SSH-профиль для файлов не найден."); return; }
+        if (!await MayStopTransfer()) return;
         activeFiles?.Dispose();
         activeFiles = new FilesPage(ssh, Route());
         ShowFilesPage(activeFiles);
@@ -28,12 +29,21 @@ public sealed partial class MainActivity
         files.Attach(this);
     }
 
-    private void CloseFiles()
+    private async void CloseFiles()
     {
+        if (!await MayStopTransfer()) return;
         var files = activeFiles;
         activeFiles = null;
         files?.Dispose();
         ShowSessions();
+    }
+
+    /// <summary>Closing the page aborts a running upload or download, so ask first.</summary>
+    private async Task<bool> MayStopTransfer()
+    {
+        var files = activeFiles;
+        if (files?.IsTransferring != true) return true;
+        return await Confirm("Прервать передачу файла?", "Файл передан не полностью.", "Прервать") && activeFiles == files;
     }
 
     private sealed class FilesPage : IDisposable
@@ -48,6 +58,7 @@ public sealed partial class MainActivity
         private bool opening, busy, closed, released;
 
         internal ServerItem Server { get; }
+        internal bool IsTransferring { get; private set; }
         internal bool IsLive => !closed && (opening || client?.IsConnected == true);
 
         internal FilesPage(ServerItem server, SshRoute route)
@@ -170,6 +181,7 @@ public sealed partial class MainActivity
         {
             var uri = await AskSessionUi(token, activity => activity.PickDocument(true, item.Name));
             if (uri == null) return;
+            IsTransferring = true;
             await Task.Run(async () =>
             {
                 using var output = Application.Context.ContentResolver!.OpenOutputStream(uri, "wt") ?? throw new IOException("Файл недоступен.");
@@ -187,6 +199,7 @@ public sealed partial class MainActivity
             string target = Child(name);
             bool exists = await client.ExistsAsync(target, token);
             if (exists && !await AskSessionUi(token, activity => activity.Confirm("Заменить файл?", name, "Заменить"))) return;
+            IsTransferring = true;
             string temp = Child(".remote-manager-" + Guid.NewGuid().ToString("N"));
             await Task.Run(async () =>
             {
@@ -256,7 +269,7 @@ public sealed partial class MainActivity
             catch (Exception error) { sessionActivity?.Message("Файлы", error.Message); }
             finally
             {
-                busy = false;
+                busy = IsTransferring = false;
                 if (closed) Release();
                 else if (client?.IsConnected == true) SetStatus("");
                 else

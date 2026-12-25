@@ -257,16 +257,15 @@ namespace SshManager
                     continue;
                 }
                 if (x + w > Frame.Width || y + h > Frame.Height) throw new RfbException("Сервер VNC прислал область за пределами экрана.");
-                lock (Frame.Lock)
+                // The decoders take Frame.Lock only to write pixels, never while they wait for the network: the window
+                // draws under the same lock and would freeze with a stalled connection.
+                switch (encoding)
                 {
-                    switch (encoding)
-                    {
-                        case Raw: ReadRaw(x, y, w, h); break;
-                        case CopyRect: ReadCopy(x, y, w, h); break;
-                        case Hextile: ReadHextile(x, y, w, h); break;
-                        case Zrle: ReadZrle(x, y, w, h); break;
-                        default: throw new RfbException("Сервер VNC прислал неподдерживаемую кодировку " + encoding + ".");
-                    }
+                    case Raw: ReadRaw(x, y, w, h); break;
+                    case CopyRect: ReadCopy(x, y, w, h); break;
+                    case Hextile: ReadHextile(x, y, w, h); break;
+                    case Zrle: ReadZrle(x, y, w, h); break;
+                    default: throw new RfbException("Сервер VNC прислал неподдерживаемую кодировку " + encoding + ".");
                 }
                 dirty = dirty.IsEmpty ? new Rectangle(x, y, w, h) : Rectangle.Union(dirty, new Rectangle(x, y, w, h));
             }
@@ -278,11 +277,10 @@ namespace SshManager
         private void ReadRaw(int x, int y, int w, int h)
         {
             var row = new byte[w * 4];
-            var pixels = Frame.Pixels;
             for (int line = 0; line < h; line++)
             {
                 ReadExact(row, 0, row.Length);
-                Buffer.BlockCopy(row, 0, pixels, ((y + line) * Frame.Width + x) * 4, row.Length);
+                lock (Frame.Lock) Buffer.BlockCopy(row, 0, Frame.Pixels, ((y + line) * Frame.Width + x) * 4, row.Length);
             }
         }
 
@@ -290,19 +288,25 @@ namespace SshManager
         {
             int sx = ReadU16(), sy = ReadU16();
             if (sx + w > Frame.Width || sy + h > Frame.Height) throw new RfbException("Сервер VNC прислал неверную область копирования.");
-            var pixels = Frame.Pixels;
             var copy = new int[w * h];
-            for (int line = 0; line < h; line++) Array.Copy(pixels, (sy + line) * Frame.Width + sx, copy, line * w, w);
-            for (int line = 0; line < h; line++) Array.Copy(copy, line * w, pixels, (y + line) * Frame.Width + x, w);
+            lock (Frame.Lock)
+            {
+                var pixels = Frame.Pixels;
+                for (int line = 0; line < h; line++) Array.Copy(pixels, (sy + line) * Frame.Width + sx, copy, line * w, w);
+                for (int line = 0; line < h; line++) Array.Copy(copy, line * w, pixels, (y + line) * Frame.Width + x, w);
+            }
         }
 
         private void Fill(int x, int y, int w, int h, int colour)
         {
-            var pixels = Frame.Pixels;
-            for (int line = 0; line < h; line++)
+            lock (Frame.Lock)
             {
-                int start = (y + line) * Frame.Width + x;
-                for (int column = 0; column < w; column++) pixels[start + column] = colour;
+                var pixels = Frame.Pixels;
+                for (int line = 0; line < h; line++)
+                {
+                    int start = (y + line) * Frame.Width + x;
+                    for (int column = 0; column < w; column++) pixels[start + column] = colour;
+                }
             }
         }
 
@@ -359,6 +363,11 @@ namespace SshManager
                 zrleHeaderSkipped = offset == 2;
             }
             zrleInput.Append(data, offset, data.Length - offset);
+            lock (Frame.Lock) DecodeZrle(x, y, w, h); // the whole block is already here
+        }
+
+        private void DecodeZrle(int x, int y, int w, int h)
+        {
             var pixels = Frame.Pixels;
             var palette = new int[128];
             for (int ty = y; ty < y + h; ty += 64)

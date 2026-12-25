@@ -62,6 +62,7 @@ internal abstract class Dialog : Window
 
         AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (SelectBox.Owns(e.Source)) return;
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }
             else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && e.Source is not TextBox { AcceptsReturn: true }) { Submit(); e.Handled = true; }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -168,10 +169,10 @@ internal abstract class Dialog : Window
         return panel;
     }
 
-    public static ComboBox Choice(IEnumerable<string> items, int selected)
+    public static SelectBox Choice(IEnumerable<string> items, int selected)
     {
-        var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 34 };
-        foreach (var item in items) box.Items.Add(item);
+        var box = new SelectBox();
+        foreach (var item in items) box.Add(item);
         box.SelectedIndex = Math.Max(0, selected);
         return box;
     }

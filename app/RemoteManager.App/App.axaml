@@ -184,14 +184,28 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
       <Setter Property="Background" Value="{DynamicResource Surface}" />
     </Style>
-    <Style Selector="ComboBox">
-      <Setter Property="CornerRadius" Value="8" />
+    <!-- Drop-down lists (Ui/SelectBox.cs): a button that looks like a field, and its popup with the search box -->
+    <Style Selector="Button.select">
       <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.select:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.select:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
       <Setter Property="Background" Value="{DynamicResource Surface}" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     </Style>
-    <Style Selector="ComboBox:pointerover /template/ Border#Background">
-      <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
+    <Style Selector="FlyoutPresenter.select">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MaxWidth" Value="1000" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
       <Setter Property="Background" Value="{DynamicResource Surface}" />
     </Style>
 
