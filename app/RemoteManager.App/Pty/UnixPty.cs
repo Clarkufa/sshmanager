@@ -40,7 +40,7 @@ internal sealed class UnixPty : IPty
         var master = new SafeFileHandle(new IntPtr(fd), true);
         try
         {
-            fcntl(fd, 2, 1); // F_SETFD FD_CLOEXEC: the helper and the program must not inherit the master side
+            CloseOnExec(fd); // the helper and the program must not inherit the master side
             if (grantpt(fd) != 0 || unlockpt(fd) != 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "grantpt/unlockpt");
             string slave = Marshal.PtrToStringAnsi(ptsname(fd)) ?? throw new IOException("ptsname returned nothing.");
             var helper = Path.Combine(AppContext.BaseDirectory, "rm-pty-helper");
@@ -70,7 +70,22 @@ internal sealed class UnixPty : IPty
     {
         if (master.IsClosed) return;
         var size = new WinSize { Rows = (ushort)Math.Clamp(rows, 1, ushort.MaxValue), Columns = (ushort)Math.Clamp(columns, 1, ushort.MaxValue) };
-        ioctl(master.DangerousGetHandle().ToInt32(), OperatingSystem.IsMacOS() ? 0x80087467UL : 0x5414UL, ref size); // TIOCSWINSZ
+        int fd = master.DangerousGetHandle().ToInt32();
+        if (AppleSilicon) ioctl_arm64(fd, 0x80087467UL, 0, 0, 0, 0, 0, 0, ref size); // TIOCSWINSZ
+        else ioctl(fd, OperatingSystem.IsMacOS() ? 0x80087467UL : 0x5414UL, ref size);
+    }
+
+    /// <summary>
+    /// ioctl and fcntl take variable arguments. macOS on arm64 passes those on the stack, not in registers as .NET does
+    /// for a declared parameter, so the kernel would read garbage: a random window size, and htop fails with «cannot
+    /// initialize terminal type». Six unused parameters fill the registers x2–x7 and move the real one to the stack.
+    /// </summary>
+    private static readonly bool AppleSilicon = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+
+    private static void CloseOnExec(int fd) // F_SETFD, FD_CLOEXEC
+    {
+        if (AppleSilicon) fcntl_arm64(fd, 2, 0, 0, 0, 0, 0, 0, 1);
+        else fcntl(fd, 2, 1);
     }
 
     public bool TryRead(out byte[] bytes) => output.TryTake(out bytes);
@@ -138,4 +153,8 @@ internal sealed class UnixPty : IPty
     [DllImport("libc", SetLastError = true)] private static extern int ioctl(int fd, ulong request, ref WinSize size);
     [DllImport("libc", SetLastError = true)] private static extern nint write(int fd, byte[] buffer, nint count);
     [DllImport("libc", SetLastError = true)] private static extern int fcntl(int fd, int command, int argument);
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)]
+    private static extern int ioctl_arm64(int fd, ulong request, nint x2, nint x3, nint x4, nint x5, nint x6, nint x7, ref WinSize size);
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int fcntl_arm64(int fd, int command, nint x2, nint x3, nint x4, nint x5, nint x6, nint x7, nint argument);
 }
